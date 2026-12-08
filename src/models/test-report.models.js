@@ -86,7 +86,7 @@ const testReportSchema = new Schema(
       ref: "Project", 
       required: true 
     },
-    prototype: { 
+    prototypeId: { 
       type: Schema.Types.ObjectId, 
       ref: "Prototype", 
       required: true 
@@ -193,15 +193,19 @@ const testReportSchema = new Schema(
 
     isDeleted: {
       type: Boolean,
-      default: false
+      default: false,
     },
     deleteReason: {
       type: String,
-      required: true,
-      trim: truw
+      trim: true,
+      maxlength: 500,
+    },
+    deletedBy: {
+      type: Schema.Types.ObjectId,
+      ref: "User",
     },
     deletedAt: {
-      type: Date
+      type: Date,
     },
     reviewStatus: {
       type: String,
@@ -209,6 +213,8 @@ const testReportSchema = new Schema(
       default: "draft",
     },
     reviewer: { type: Schema.Types.ObjectId, ref: "User" },
+    reviewerAssignedBy: { type: Schema.Types.ObjectId, ref: "User" },
+    reviewerAssignedAt: { type: Date },
     reviewFeedback: {
       type: String,
       trim: true,
@@ -262,7 +268,7 @@ testReportSchema.virtual("passRate").get(function () {
   return Math.round((this.passedTests / this.totalTests) * 1000) / 10;
 });
 
-testReportSchema.index({ prototype: 1, createdAt: -1 });
+testReportSchema.index({ prototypeId: 1, createdAt: -1 });
 testReportSchema.index({ team: 1 });
 testReportSchema.index({ reviewer: 1, reviewStatus: 1 });
 

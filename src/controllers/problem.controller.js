@@ -342,7 +342,7 @@ const trackProblem = asyncHandler(async (req, res) => {
     .select(
       "title category problemType locationType severity urgency verificationStatus isRejected rejectionReason rejectedAt reportedBy createdAt updatedAt"
     )
-    .populate("reportedBy", "username fullName")
+    .populate("reportedBy", "username fullname")
     .lean();
 
   if (!problem) {

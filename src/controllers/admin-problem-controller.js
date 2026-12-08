@@ -3,6 +3,8 @@ import { Problem } from "../models/problem.models.js";
 import { asyncHandler } from "../utils/async-handler.js";
 import { ApiResponse } from "../utils/api-response.js";
 import { ApiError } from "../utils/api-error.js";
+import { recordAuditLog } from "../utils/audit-log.service.js";
+import { notifyUsers } from "../utils/notification.service.js";
 
 const VERIFICATION_STATUSES = [
   "pending",
@@ -50,6 +52,29 @@ const updateVerificationStatus = asyncHandler(async (req, res) => {
   problem.verificationStatus = status;
   await problem.save();
 
+  await recordAuditLog({
+    req,
+    action: status === "verified" ? "problem_verified" : "problem_status_updated",
+    targetModel: "Problem",
+    targetId: problem._id,
+    summary: `Problem "${problem.title}" verification status set to ${status}`,
+    details: { verificationStatus: status },
+  });
+
+  if (problem.reportedBy) {
+    await notifyUsers({
+      recipientIds: [problem.reportedBy],
+      senderId: req.user._id,
+      type: "general",
+      title: `Problem Verification Updated: ${status.replace(/_/g, " ")}`,
+      message: `Your reported problem "${problem.title}" verification status is now "${status.replace(/_/g, " ")}".`,
+      relatedModel: "Problem",
+      relatedId: problem._id,
+      sendEmail: ["verified", "rejected", "needs_revision"].includes(status),
+      emailSubject: `Problem Status Update: ${problem.title}`,
+    });
+  }
+
   return res
     .status(200)
     .json(new ApiResponse(200, problem, "Verification status updated successfully"));
@@ -66,7 +91,7 @@ const rejectProblem = asyncHandler(async (req, res) => {
     throw new ApiError(400, "Invalid issue id");
   }
 
-  const { rejectionReason } = req.body;
+  const { rejectionReason } = req.body ?? {};
 
   if (typeof rejectionReason !== "string" || rejectionReason.trim() === "") {
     throw new ApiError(400, "Rejection reason is required");
@@ -88,6 +113,29 @@ const rejectProblem = asyncHandler(async (req, res) => {
 
   if (!problem) {
     throw new ApiError(404, "Issue not found");
+  }
+
+  await recordAuditLog({
+    req,
+    action: "problem_rejected",
+    targetModel: "Problem",
+    targetId: problem._id,
+    summary: `Problem "${problem.title}" rejected`,
+    details: { rejectionReason: rejectionReason.trim() },
+  });
+
+  if (problem.reportedBy) {
+    await notifyUsers({
+      recipientIds: [problem.reportedBy],
+      senderId: req.user._id,
+      type: "general",
+      title: "Reported Problem Rejected",
+      message: `Your reported problem "${problem.title}" was rejected. Reason: ${rejectionReason.trim()}`,
+      relatedModel: "Problem",
+      relatedId: problem._id,
+      sendEmail: true,
+      emailSubject: `Problem Rejected: ${problem.title}`,
+    });
   }
 
   return res
@@ -198,6 +246,15 @@ const setSeverityUrgency = asyncHandler(async (req, res) => {
   if (!problem) {
     throw new ApiError(404, "Problem not found");
   }
+
+  await recordAuditLog({
+    req,
+    action: "problem_severity_updated",
+    targetModel: "Problem",
+    targetId: problem._id,
+    summary: `Problem "${problem.title}" severity=${severity.trim()}, urgency=${urgency.trim()}`,
+    details: { severity: severity.trim(), urgency: urgency.trim() },
+  });
 
   return res
     .status(200)

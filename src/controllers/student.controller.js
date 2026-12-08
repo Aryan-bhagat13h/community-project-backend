@@ -1,6 +1,6 @@
 import mongoose from "mongoose";
 import {ApiError} from '../utils/api-error.js';
-import {asyncHandler, asyncHandler} from '../utils/async-handler.js';
+import { asyncHandler } from '../utils/async-handler.js';
 import { ApiResponse } from '../utils/api-response.js';
 import { Problem } from '../models/problem.models.js';
 import { SavedProblem } from '../models/saved-problem.models.js';
@@ -10,6 +10,11 @@ import { FacultyProfile } from "../models/faculty-profile.models.js";
 import { Profile } from "../models/profile.models.js";
 import { ROLE_PROFILE_MODEL } from "../models/role-profile.models.js";
 import { ProgressUpdate } from "../models/progress-update.models.js";
+import {
+  notifyUsers,
+  getFacultyUserId,
+  getTeamMentorUserId,
+} from "../utils/notification.service.js";
 
 const browseProblems = asyncHandler(async (req, res) => {
   if (!req.user?._id) {
@@ -74,7 +79,7 @@ const browseProblems = asyncHandler(async (req, res) => {
       .select(
         "title description category subCategory location locationType severity urgency skills approxNoPeopleAffected affectedGroups problemPhoto reportedBy createdAt"
       )
-      .populate("reportedBy", "username fullName")
+      .populate("reportedBy", "username fullname")
       .sort({ [sortBy]: sortOrder, _id: -1 })
       .skip((page - 1) * limit)
       .limit(limit)
@@ -176,7 +181,7 @@ const getSavedProblems = asyncHandler(async(req,res) => {
         path: "problem",
         match: { isDeleted: false },
         select: "title description location locationType severity urgency skills problemPhoto reportedBy verificationStatus",
-        populate: { path: "reportedBy", select: "username fullName" },
+        populate: { path: "reportedBy", select: "username fullname" },
       })
       .lean(),
     SavedProblem.countDocuments({ user: req.user._id }),
@@ -403,9 +408,9 @@ const getProject = asyncHandler(async (req, res) => {
     .populate({
       path: "team",
       select: "name leader teamMembers maxMembers",
-      populate: { path: "teamMembers", select: "username fullName" },
+      populate: { path: "teamMembers", select: "username fullname" },
     })
-    .populate("createdBy", "username fullName")
+    .populate("createdBy", "username fullname")
     .lean();
 
   if (!project) {
@@ -594,7 +599,7 @@ const findMentor = asyncHandler(async (req, res) => {
       { researchInterests: { $in: regexes } },
     ],
   })
-    .select("institution department designation expertise researchInterests mentorshipAreas experience availability linkedin profileUrl")
+    .select("institution department designation expertise researchInterests mentorshipAreas experience availability linkedin profileUrl isRequested")
     .limit(200)
     .lean();
 
@@ -613,7 +618,8 @@ const findMentor = asyncHandler(async (req, res) => {
           }
         }
       }
-      return { ...f, matchScore, matchedOn: [...matchedOn] };
+      const { isRequested, ...rest } = f;
+      return { ...rest, isAvailableForMentoring: !isRequested, matchScore, matchedOn: [...matchedOn] };
     })
     .sort((a, b) => b.matchScore - a.matchScore || (b.experience ?? 0) - (a.experience ?? 0))
     .slice(0, limit);
@@ -623,7 +629,7 @@ const findMentor = asyncHandler(async (req, res) => {
     roleProfileModel: ROLE_PROFILE_MODEL.faculty,
   })
     .select("user roleProfile")
-    .populate("user", "username fullName")
+    .populate("user", "username fullname")
     .lean();
 
   const userByFaculty = new Map(baseProfiles.map((p) => [String(p.roleProfile), p.user]));
@@ -645,7 +651,7 @@ const sendMentorRequest = asyncHandler(async (req, res) => {
     throw new ApiError(400, "Invalid team or faculty id");
   }
 
-  const team = await Team.findOne({ _id: teamId, leader: req.user._id }).select("_id");
+  const team = await Team.findOne({ _id: teamId, leader: req.user._id }).select("_id name");
   if (!team) {
     throw new ApiError(404, "Team not found");
   }
@@ -682,6 +688,21 @@ const sendMentorRequest = asyncHandler(async (req, res) => {
     throw new ApiError(404, "Mentor not found");
   }
 
+  const facultyUserId = await getFacultyUserId(faculty._id);
+  if (facultyUserId) {
+    await notifyUsers({
+      recipientIds: [facultyUserId],
+      senderId: req.user._id,
+      type: "mentorship_request",
+      title: "New Mentorship Request",
+      message: `Team "${team.name}" has requested you as their faculty mentor.`,
+      relatedModel: "Team",
+      relatedId: team._id,
+      sendEmail: true,
+      emailSubject: `New Mentorship Request from ${team.name}`,
+    });
+  }
+
   return res
     .status(201)
     .json(new ApiResponse(201, faculty, "Mentor request sent successfully"));
@@ -697,7 +718,7 @@ const cancelMentorshipRequest = asyncHandler(async (req, res) => {
     throw new ApiError(400, "Invalid team or faculty id");
   }
 
-  const team = await Team.findOne({ _id: teamId, leader: req.user._id }).select("_id");
+  const team = await Team.findOne({ _id: teamId, leader: req.user._id }).select("_id name");
   if (!team) {
     throw new ApiError(404, "Team not found, or you are not its leader");
   }
@@ -720,9 +741,130 @@ const cancelMentorshipRequest = asyncHandler(async (req, res) => {
     throw new ApiError(404, "No pending request found for this faculty");
   }
 
+  const facultyUserId = await getFacultyUserId(faculty._id);
+  if (facultyUserId) {
+    await notifyUsers({
+      recipientIds: [facultyUserId],
+      senderId: req.user._id,
+      type: "mentorship_cancelled",
+      title: "Mentorship Request Cancelled",
+      message: `Team "${team.name}" cancelled their mentorship request.`,
+      relatedModel: "Team",
+      relatedId: team._id,
+      sendEmail: true,
+      emailSubject: `Mentorship Request Cancelled by ${team.name}`,
+    });
+  }
+
   return res
     .status(200)
     .json(new ApiResponse(200, faculty, "Mentorship request cancelled successfully"));
+});
+
+const removeTeamMentor = asyncHandler(async (req, res) => {
+  if (!req.user?._id) {
+    throw new ApiError(401, "Unauthorized access");
+  }
+
+  const { teamId } = req.params;
+  if (!mongoose.isValidObjectId(teamId)) {
+    throw new ApiError(400, "Invalid team id");
+  }
+
+  const team = await Team.findOne({ _id: teamId, leader: req.user._id }).select("_id name");
+  if (!team) {
+    throw new ApiError(404, "Team not found, or you are not its leader");
+  }
+
+  const faculty = await FacultyProfile.findOneAndUpdate(
+    {
+      requestedBy: team._id,
+      isRequested: true,
+      isRequestAccepted: true,
+    },
+    {
+      $set: { isRequested: false, isRequestAccepted: false },
+      $unset: { requestedBy: "" },
+    },
+    { new: true }
+  ).select("_id institution department designation");
+
+  if (!faculty) {
+    throw new ApiError(404, "No active mentor found for this team");
+  }
+
+  const facultyUserId = await getFacultyUserId(faculty._id);
+  if (facultyUserId) {
+    await notifyUsers({
+      recipientIds: [facultyUserId],
+      senderId: req.user._id,
+      type: "mentorship_cancelled",
+      title: "Mentorship Ended by Team",
+      message: `Team "${team.name}" ended their mentorship with you.`,
+      relatedModel: "Team",
+      relatedId: team._id,
+      sendEmail: true,
+      emailSubject: `Mentorship Ended by ${team.name}`,
+    });
+  }
+
+  return res
+    .status(200)
+    .json(new ApiResponse(200, { teamId: team._id, facultyId: faculty._id }, "Team mentor removed successfully"));
+});
+
+const getTeamMentor = asyncHandler(async (req, res) => {
+  if (!req.user?._id) {
+    throw new ApiError(401, "Unauthorized access");
+  }
+
+  const { teamId } = req.params;
+  if (!mongoose.Types.ObjectId.isValid(teamId)) {
+    throw new ApiError(400, "Invalid team id");
+  }
+
+  const team = await Team.findOne({
+    _id: teamId,
+    $or: [{ leader: req.user._id }, { teamMembers: req.user._id }],
+  }).select("_id name");
+
+  if (!team) {
+    throw new ApiError(404, "Team not found");
+  }
+
+  const faculty = await FacultyProfile.findOne({
+    requestedBy: team._id,
+    isRequested: true,
+  })
+    .select(
+      "institution department designation expertise mentorshipAreas isRequested isRequestAccepted updatedAt"
+    )
+    .lean();
+
+  if (!faculty) {
+    return res
+      .status(200)
+      .json(new ApiResponse(200, { status: "none", mentor: null }, "No mentor assigned or requested"));
+  }
+
+  const baseProfile = await Profile.findOne({
+    roleProfile: faculty._id,
+    roleProfileModel: ROLE_PROFILE_MODEL.faculty,
+  })
+    .select("user")
+    .populate("user", "fullname username email")
+    .lean();
+
+  return res.status(200).json(
+    new ApiResponse(
+      200,
+      {
+        status: faculty.isRequestAccepted ? "accepted" : "pending",
+        mentor: { ...faculty, user: baseProfile?.user ?? null },
+      },
+      "Team mentor status fetched successfully"
+    )
+  );
 });
 
 const viewFacultyProfile = asyncHandler(async (req, res) => {
@@ -753,7 +895,7 @@ const viewFacultyProfile = asyncHandler(async (req, res) => {
     roleProfileModel: ROLE_PROFILE_MODEL.faculty,
   })
     .select("user")
-    .populate("user", "username fullName")
+    .populate("user", "username fullname")
     .lean();
 
   const { isRequested, ...details } = faculty;
@@ -836,14 +978,22 @@ const shareProjectProgress = asyncHandler(async (req, res) => {
     attachments: cleanAttachments,
   });
 
+  const mentorUserId = await getTeamMentorUserId(project.team);
+  if (mentorUserId) {
+    await notifyUsers({
+      recipientIds: [mentorUserId],
+      senderId: req.user._id,
+      type: "project_progress",
+      title: "New Project Progress Update",
+      message: `${req.user.fullname || "A student"} posted a progress update${percent !== undefined ? ` (${percent}% complete)` : ""}.`,
+      relatedModel: "Project",
+      relatedId: project._id,
+    });
+  }
+
   return res
     .status(201)
     .json(new ApiResponse(201, update, "Progress shared successfully"));
 });
 
-import { asyncHandler } from "../utils/async-handler.js";
-import { ApiError } from "../utils/api-error.js";
-import { ApiResponse } from "../utils/api-response.js";
-import { Team } from "../models/team.models.js";
-
-export {browseProblems, savedProblem, unsaveProblem, getSavedProblems, adoptProblem, abandonProblem, createProject, getMyProjects, getProject, updateProject, deleteProject, findMentor, sendMentorRequest, viewFacultyProfile, shareProjectProgress};
+export {browseProblems, savedProblem, unsaveProblem, getSavedProblems, adoptProblem, abandonProblem, createProject, getMyProjects, getProject, updateProject, deleteProject, findMentor, sendMentorRequest, cancelMentorshipRequest, removeTeamMentor, getTeamMentor, viewFacultyProfile, shareProjectProgress};

@@ -14,11 +14,11 @@ import {
   getPrototypeStatistics,
   getPrototypeAuditHistory,
 } from "../controllers/prototype-admin.controller.js";
-import { verifyJWT } from "../middlewares/auth.middleware.js";
+import { verifyJwt } from "../middlewares/auth.middlerware.js";
 import { restrictedToAdmin } from "../middlewares/role.middleware.js";
 
 const router = Router();
-router.use(verifyJWT, restrictedToAdmin);
+router.use(verifyJwt, restrictedToAdmin);
 
 router.get("/prototypes", getAllPrototypes);
 router.get("/prototypes/search", searchPrototypes);

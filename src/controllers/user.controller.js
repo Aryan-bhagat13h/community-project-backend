@@ -31,7 +31,7 @@ const generateAccessAndRefreshToken = async (userId) => {
 };
 
 const registerUser = asyncHandler(async (req, res) => {
-  const { fullname, email, password, username } = req.body;
+  const { fullname, email, password, username } = req.body ?? {};
 
   if ([fullname, email, password, username].some((f) => !f || String(f).trim() === "")) {
     throw new ApiError(400, "All fields (fullname, email, password, username) are required");
@@ -63,7 +63,7 @@ const registerUser = asyncHandler(async (req, res) => {
 });
 
 const loginUser = asyncHandler(async (req, res) => {
-  const { email, username, password } = req.body;
+  const { email, username, password } = req.body ?? {};
 
   if (!email && !username) {
     throw new ApiError(400, "Email or username is required");
@@ -80,6 +80,9 @@ const loginUser = asyncHandler(async (req, res) => {
 
   if (!user || !(await user.isPasswordCorrect(password))) {
     throw new ApiError(401, "Invalid credentials");
+  }
+  if (user.isActive === false) {
+    throw new ApiError(403, "Account is deactivated");
   }
 
   const { accessToken, refreshToken } = await generateAccessAndRefreshToken(user._id);

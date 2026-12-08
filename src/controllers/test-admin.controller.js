@@ -1,10 +1,13 @@
+import mongoose from "mongoose";
 import { TestReport } from "../models/test-report.models.js";
-import { ApiError } from "../utils/api-error";
+import { TestReview } from "../models/test-review.models.js";
+import { FacultyProfile } from "../models/faculty-profile.models.js";
+import { ApiError } from "../utils/api-error.js";
 import { asyncHandler } from "../utils/async-handler.js";
 import { Profile } from "../models/profile.models.js";
-import { TestReport } from "../models/test-report.models.js";
 import { ApiResponse } from "../utils/api-response.js";
-import {User} from '../models/user.models.js'
+import { User } from "../models/user.models.js";
+import { recordAuditLog } from "../utils/audit-log.service.js";
 
 const ALL_STATUSES = ["draft", "submitted", "under_review", "changes_requested", "approved", "rejected"];
 const REVIEWABLE = ["submitted", "under_review"];
@@ -84,7 +87,7 @@ const getAllTestReports = asyncHandler(async (req, res) => {
     if (!ALL_STATUSES.includes(status)) throw new ApiError(400, "Invalid status filter");
     filter.reviewStatus = status;
   }
-  if (q.prototype) filter.prototype = checkId(String(q.prototype), "prototype id");
+  if (q.prototype) filter.prototypeId = checkId(String(q.prototype), "prototype id");
   if (q.project) filter.project = checkId(String(q.project), "project id");
   if (q.team) filter.team = checkId(String(q.team), "team id");
 
@@ -109,10 +112,10 @@ const getAllTestReports = asyncHandler(async (req, res) => {
 
   const find = TestReport.find(filter)
     .select(
-      "title reviewStatus prototype project team submittedBy reviewer totalTests passedTests failedTests blockedTests submittedAt reviewedAt isDeleted updatedAt"
+      "title reviewStatus prototypeId project team submittedBy reviewer totalTests passedTests failedTests blockedTests submittedAt reviewedAt isDeleted updatedAt"
     )
-    .populate("prototype", "title version")
-    .populate("project", "title name")
+    .populate("prototypeId", "title version")
+    .populate("project", "projectName status")
     .populate("team", "name")
     .populate("submittedBy", "fullname username")
     .populate("reviewer", "fullname username")
@@ -143,8 +146,8 @@ const getTestReportDetails = asyncHandler(async (req, res) => {
   const report = await TestReport.findById(testReportId)
     .setOptions({ includeDeleted: true })
     .select("-__v -testEvidence.publicId")
-    .populate("prototype", "title version reviewStatus")
-    .populate("project", "title name")
+    .populate("prototypeId", "title version reviewStatus")
+    .populate("project", "projectName status")
     .populate({
       path: "team",
       select: "name leader teamMembers",
@@ -198,6 +201,15 @@ const assignTestReviewer = asyncHandler(async (req, res) => {
     throw new ApiError(409, "The report changed while assigning. Please reload and try again");
   }
 
+  await recordAuditLog({
+    req,
+    action: "test_reviewer_assigned",
+    targetModel: "TestReport",
+    targetId: updated._id,
+    summary: `Assigned reviewer ${faculty.fullname} to test report "${updated.title}"`,
+    details: { reviewerId: faculty._id },
+  });
+
   return res
     .status(200)
     .json(new ApiResponse(200, updated, `Reviewer assigned: ${faculty.fullname}`));
@@ -237,6 +249,15 @@ const reassignTestReviewer = asyncHandler(async (req, res) => {
   if (!updated) {
     throw new ApiError(409, "The report changed while reassigning. Please reload and try again");
   }
+
+  await recordAuditLog({
+    req,
+    action: "test_reviewer_reassigned",
+    targetModel: "TestReport",
+    targetId: updated._id,
+    summary: `Reassigned reviewer to ${faculty.fullname} on test report "${updated.title}"`,
+    details: { previousReviewerId: report.reviewer, newReviewerId: faculty._id, reason },
+  });
 
   return res
     .status(200)

@@ -6,7 +6,8 @@ import {
   browseProblems, savedProblem, unsaveProblem, getSavedProblems,
   adoptProblem, abandonProblem,
   createProject, getMyProjects, getProject, updateProject, deleteProject,
-  findMentor, sendMentorRequest, getMyTeam
+  findMentor, sendMentorRequest, cancelMentorshipRequest, removeTeamMentor, getTeamMentor,
+  viewFacultyProfile, shareProjectProgress
 } from '../controllers/student.controller.js';
 import { verifyJwt } from '../middlewares/auth.middlerware.js';
 import { restrictedToStudent } from "../middlewares/role.middleware.js";
@@ -35,9 +36,14 @@ router.get("/projects", getMyProjects);
 router.get("/projects/:projectId", getProject);
 router.patch("/projects/:projectId", updateProject);
 router.delete("/projects/:projectId", deleteProject);
+router.post("/projects/:projectId/progress", shareProjectProgress);
 
 // Mentorship
+router.get("/mentors/:facultyId", viewFacultyProfile);
+router.get("/teams/:teamId/mentor", getTeamMentor);
+router.delete("/teams/:teamId/mentor", removeTeamMentor);
 router.get("/teams/:teamId/mentors", findMentor);
 router.post("/teams/:teamId/mentors/:facultyId/request", sendMentorRequest);
+router.delete("/teams/:teamId/mentors/:facultyId/request", cancelMentorshipRequest);
 
 export default router;

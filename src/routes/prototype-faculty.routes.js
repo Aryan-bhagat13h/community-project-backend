@@ -11,11 +11,11 @@ import {
   comparePrototypeVersions,
   getPrototypeEvaluationQueue,
 } from "../controllers/prototype-faculty.controller.js";
-import { verifyJWT } from "../middlewares/auth.middleware.js";
+import { verifyJwt } from "../middlewares/auth.middlerware.js";
 import { restrictedToFaculty } from "../middlewares/role.middleware.js";
 
 const router = Router();
-router.use(verifyJWT, restrictedToFaculty);
+router.use(verifyJwt, restrictedToFaculty);
 
 router.get("/prototypes/assigned", getAssignedPrototypes);
 router.get("/prototypes/queue", getPrototypeEvaluationQueue);

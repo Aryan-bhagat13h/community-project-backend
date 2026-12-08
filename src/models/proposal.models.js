@@ -196,10 +196,25 @@ const proposalSchema = new Schema(
 
     status: {
       type: String,
-      enum: ["draft", "submitted", "under_review", "approved", "rejected"],
+      enum: ["draft", "submitted", "under_review", "needs_revision", "approved", "rejected"],
       default: "draft",
     },
     createdBy: { type: Schema.Types.ObjectId, ref: "User", required: true },
+    submittedAt: { type: Date },
+    approvedAt: { type: Date },
+    approvedBy: { type: Schema.Types.ObjectId, ref: "User" },
+    statusHistory: [
+      {
+        _id: false,
+        status: {
+          type: String,
+          enum: ["draft", "submitted", "under_review", "needs_revision", "approved", "rejected"],
+        },
+        at: { type: Date, default: Date.now },
+        by: { type: Schema.Types.ObjectId, ref: "User" },
+        note: { type: String, trim: true, maxlength: 1000 },
+      },
+    ],
     isRejected: {
       type: Boolean,
       default: false

@@ -1,9 +1,13 @@
+import mongoose from "mongoose";
 import { TestReport } from "../models/test-report.models.js";
-import { ApiError } from "../utils/api-error";
+import { TestReview } from "../models/test-review.models.js";
+import { FacultyProfile } from "../models/faculty-profile.models.js";
+import { ApiError } from "../utils/api-error.js";
 import { asyncHandler } from "../utils/async-handler.js";
 import { Profile } from "../models/profile.models.js";
-import { TestReport } from "../models/test-report.models.js";
 import { ApiResponse } from "../utils/api-response.js";
+import { updateProjectLifecycle } from "../utils/project-lifecycle.js";
+import { notifyUsers, getTeamRecipientIds } from "../utils/notification.service.js";
 
 const getMentoredTeamIds = async (userId) => {
   const profile = await Profile.findOne({
@@ -29,16 +33,10 @@ const getAssignedTestReports = asyncHandler(async(req,res) => {
   }
 
   const teamIds = await getMentoredTeamIds(req.user._id);
-  if (teamIds.length === 0) {
-    return res
-      .status(200)
-      .json(new ApiResponse(200, [], "You are not mentoring any team yet"));
-  }
-
   const visible = ["submitted", "under_review", "changes_requested", "approved", "rejected"];
 
   const filter = {
-    team: { $in: teamIds },
+    $or: [{ team: { $in: teamIds } }, { reviewer: req.user._id }],
     reviewStatus: { $in: visible },
     isDeleted: { $ne: true },
   };
@@ -53,10 +51,10 @@ const getAssignedTestReports = asyncHandler(async(req,res) => {
 
   const reports = await TestReport.find(filter)
     .select(
-      "title reviewStatus prototype project team submittedBy totalTests passedTests failedTests blockedTests submittedAt reviewedAt updatedAt"
+      "title reviewStatus prototypeId project team submittedBy totalTests passedTests failedTests blockedTests submittedAt reviewedAt updatedAt"
     )
-    .populate("prototype", "title version")
-    .populate("project", "title name")
+    .populate("prototypeId", "title version")
+    .populate("project", "projectName status")
     .populate("team", "name")
     .populate("submittedBy", "fullname username")
     .sort({ updatedAt: -1 });
@@ -82,13 +80,13 @@ const getTestDetails = asyncHandler(async (req, res) => {
 
   const report = await TestReport.findOne({
     _id: testReportId,
-    team: { $in: teamIds },
+    $or: [{ team: { $in: teamIds } }, { reviewer: req.user._id }],
     reviewStatus: { $in: visible },
     isDeleted: { $ne: true },
   })
     .select("-__v -isDeleted -deletedAt -deletedBy -deleteReason -testEvidence.publicId")
-    .populate("prototype", "title version reviewStatus")
-    .populate("project", "title name")
+    .populate("prototypeId", "title version reviewStatus")
+    .populate("project", "projectName status")
     .populate("team", "name")
     .populate("submittedBy", "fullname username email")
     .populate("reviewer", "fullname username");
@@ -125,7 +123,7 @@ const loadReportToReview = async (req) => {
   const teamIds = await getMentoredTeamIds(req.user._id);
   const report = await TestReport.findOne({
     _id: testReportId,
-    team: { $in: teamIds },
+    $or: [{ team: { $in: teamIds } }, { reviewer: req.user._id }],
     reviewStatus: { $in: MENTOR_VISIBLE },
     isDeleted: { $ne: true },
   }).select("team project reviewStatus");
@@ -170,9 +168,15 @@ const saveTestDecision = async (req, res, decision, message) => {
   }
 
   const set = { reviewStatus: decision, reviewer: req.user._id, reviewedAt: new Date() };
+  const historyEntry = {
+    status: decision,
+    at: new Date(),
+    by: req.user._id,
+    ...(review.feedback ? { note: review.feedback } : {}),
+  };
   const update = review.feedback
-    ? { $set: { ...set, reviewFeedback: review.feedback } }
-    : { $set: set, $unset: { reviewFeedback: "" } };
+    ? { $set: { ...set, reviewFeedback: review.feedback }, $push: { statusHistory: historyEntry } }
+    : { $set: set, $unset: { reviewFeedback: "" }, $push: { statusHistory: historyEntry } };
 
   const updated = await TestReport.findOneAndUpdate(
     { _id: report._id, reviewStatus: { $in: REVIEWABLE } },
@@ -183,6 +187,35 @@ const saveTestDecision = async (req, res, decision, message) => {
   if (!updated) {
     await TestReview.deleteOne({ _id: review._id });
     throw new ApiError(409, "The report changed while saving the review. Please reload");
+  }
+
+  if (decision === "approved") {
+    await updateProjectLifecycle(
+      report.project,
+      "testing_approved",
+      req.user._id,
+      "Test report approved by faculty"
+    );
+  }
+
+  const testNotifMap = {
+    approved: { type: "test_report_approved", label: "Approved" },
+    changes_requested: { type: "test_report_changes_requested", label: "Changes Requested" },
+    rejected: { type: "test_report_rejected", label: "Rejected" },
+  };
+  const teamRecipients = await getTeamRecipientIds(report.team);
+  if (teamRecipients.length > 0 && testNotifMap[decision]) {
+    await notifyUsers({
+      recipientIds: teamRecipients,
+      senderId: req.user._id,
+      type: testNotifMap[decision].type,
+      title: `Test Report ${testNotifMap[decision].label}`,
+      message: `Test report "${updated.title}" has been marked: ${testNotifMap[decision].label}.${review.feedback ? ` Feedback: ${review.feedback}` : ""}`,
+      relatedModel: "TestReport",
+      relatedId: updated._id,
+      sendEmail: true,
+      emailSubject: `Test Report ${testNotifMap[decision].label}: ${updated.title}`,
+    });
   }
 
   return res.status(200).json(new ApiResponse(200, { report: updated, review }, message));
@@ -199,7 +232,10 @@ const reviewTestReport = asyncHandler(async (req, res) => {
 
   const updated = await TestReport.findOneAndUpdate(
     { _id: report._id, reviewStatus: "submitted" },
-    { $set: { reviewStatus: "under_review", reviewer: req.user._id } },
+    {
+      $set: { reviewStatus: "under_review", reviewer: req.user._id },
+      $push: { statusHistory: { status: "under_review", at: new Date(), by: req.user._id } },
+    },
     { new: true }
   ).select("title reviewStatus reviewer");
 
@@ -236,10 +272,10 @@ const getTestReviewHistory = asyncHandler(async (req, res) => {
 
   const report = await TestReport.findOne({
     _id: testReportId,
-    team: { $in: teamIds },
+    $or: [{ team: { $in: teamIds } }, { reviewer: req.user._id }],
     reviewStatus: { $in: MENTOR_VISIBLE },
     isDeleted: { $ne: true },
-  }).select("title reviewStatus");
+  }).select("title reviewStatus statusHistory");
 
   if (!report) {
     throw new ApiError(404, "Test report not found");

@@ -3,11 +3,13 @@ import { asyncHandler } from "../utils/async-handler.js";
 import { ApiError } from "../utils/api-error.js";
 import { ApiResponse } from "../utils/api-response.js";
 import { Prototype } from "../models/prototype.models.js";
-import { Team } from "../models/team.models.js";
+import { Team } from "../models/team-models.js";
 import { TestReport } from "../models/test-report.models.js";
-import {TestReview} from '../models/test-review.models.js'
+import { TestReview } from "../models/test-review.models.js";
 import fs from "fs/promises";
 import { uploadOnCloudinary, deleteFromCloudinary } from "../utils/cloudinary.js";
+import { updateProjectLifecycle } from "../utils/project-lifecycle.js";
+import { notifyUsers, getTeamMentorUserId } from "../utils/notification.service.js";
 
 const OPEN_STATUSES = ["draft", "submitted", "under_review", "changes_requested"];
 
@@ -69,7 +71,7 @@ const createTestReport = asyncHandler(async (req, res) => {
   }
 
   const hasOpenReport = await TestReport.exists({
-    prototype: prototype._id,
+    prototypeId: prototype._id,
     reviewStatus: { $in: OPEN_STATUSES },
   });
   if (hasOpenReport) {
@@ -108,7 +110,7 @@ const createTestReport = asyncHandler(async (req, res) => {
     userFeedback: toList(req.body.userFeedback, "userFeedback", 50),
     limitations: toList(req.body.limitations, "limitations", 30),
 
-    prototype: prototype._id,
+    prototypeId: prototype._id,
     project: prototype.project,
     team: prototype.team,
     submittedBy: req.user._id,
@@ -125,29 +127,24 @@ const updateTestReport = asyncHandler(async (req, res) => {
     throw new ApiError(401, "Unauthorized access");
   }
 
-  const { prototypeId, testId } = req.params;
-  if (!mongoose.isValidObjectId(prototypeId) || !mongoose.isValidObjectId(testId)) {
-    throw new ApiError(400, "Invalid id");
+  const { testReportId } = req.params;
+  if (!mongoose.isValidObjectId(testReportId)) {
+    throw new ApiError(400, "Invalid test report id");
   }
 
-  const prototype = await Prototype.findById(prototypeId).select("team");
-  if (!prototype) {
-    throw new ApiError(404, "Prototype not found");
+  const report = await TestReport.findOne({ _id: testReportId, isDeleted: { $ne: true } });
+  if (!report) {
+    throw new ApiError(404, "Test report not found");
   }
 
   // Only team members can edit
-  const team = await Team.findById(prototype.team).select("leader teamMembers");
+  const team = await Team.findById(report.team).select("leader teamMembers");
   const isMember =
     team &&
     (team.leader.equals(req.user._id) ||
       team.teamMembers.some((id) => id.equals(req.user._id)));
   if (!isMember) {
     throw new ApiError(403, "Only team members can update test reports");
-  }
-
-  const report = await TestReport.findOne({ _id: testId, prototype: prototype._id });
-  if (!report) {
-    throw new ApiError(404, "Test report not found");
   }
 
   // Only drafts and reports sent back for changes can be edited
@@ -268,8 +265,8 @@ const getTestReport = asyncHandler(async (req, res) => {
   })
     .select("-__v -statusHistory -isDeleted -deletedAt -deletedBy -deleteReason -testEvidence.publicId")
     .populate("team", "name leader teamMembers")
-    .populate("prototype", "title version reviewStatus")
-    .populate("project", "title name")
+    .populate("prototypeId", "title version reviewStatus")
+    .populate("project", "projectName status")
     .populate("submittedBy", "fullname username")
     .populate("reviewer", "fullname username");
 
@@ -307,8 +304,8 @@ const getMyTestReports = asyncHandler(async (req, res) => {
     team: { $in: teams.map((t) => t._id) },
     isDeleted: { $ne: true },
   })
-    .select("title reviewStatus prototype totalTests passedTests failedTests submittedAt updatedAt")
-    .populate("prototype", "title version")
+    .select("title reviewStatus prototypeId totalTests passedTests failedTests submittedAt updatedAt")
+    .populate("prototypeId", "title version")
     .sort({ updatedAt: -1 });
 
   return res
@@ -483,13 +480,29 @@ const submitTestReport = asyncHandler(async (req, res) => {
   report.statusHistory.push({ status: "submitted", by: req.user._id });
 
   await report.save();
+  await updateProjectLifecycle(report.project, "testing", req.user._id, "Test report submitted");
+
+  const mentorUserId = await getTeamMentorUserId(report.team);
+  if (mentorUserId) {
+    await notifyUsers({
+      recipientIds: [mentorUserId],
+      senderId: req.user._id,
+      type: "test_report_submitted",
+      title: "New Test Report Submitted",
+      message: `Test report "${report.title}" has been submitted for your review.`,
+      relatedModel: "TestReport",
+      relatedId: report._id,
+      sendEmail: true,
+      emailSubject: `Test Report Submitted: ${report.title}`,
+    });
+  }
 
   return res
     .status(200)
     .json(new ApiResponse(200, report, "Test report submitted successfully"));
 });
 
-const reSubmitTestReport = asyncHandler(async(req,res) => {
+const reSubmitTestReport = asyncHandler(async (req, res) => {
   if (!req.user?._id) {
     throw new ApiError(401, "Unauthorized access");
   }
@@ -507,32 +520,50 @@ const reSubmitTestReport = asyncHandler(async(req,res) => {
     throw new ApiError(404, "Test report not found");
   }
 
-  // Only team members can submit
+  // Only team members can resubmit
   const team = await Team.findById(report.team).select("leader teamMembers");
   const isMember =
     team &&
     (team.leader.equals(req.user._id) ||
       team.teamMembers.some((id) => id.equals(req.user._id)));
   if (!isMember) {
-    throw new ApiError(403, "Only team members can submit test reports");
+    throw new ApiError(403, "Only team members can resubmit test reports");
   }
 
-  if (report.reviewStatus === "changes_requested") {
-    throw new ApiError(409, "Use the resubmit endpoint after making the requested changes");
-  }
-  if (report.reviewStatus !== "draft") {
-    throw new ApiError(409, "Only draft test reports can be submitted");
+  if (report.reviewStatus !== "changes_requested") {
+    throw new ApiError(409, "Only test reports with requested changes can be resubmitted");
   }
 
+  const note = text(req.body?.note);
   report.reviewStatus = "submitted";
-  report.statusHistory.push({ status: "submitted", by: req.user._id });
+  report.statusHistory.push({
+    status: "submitted",
+    by: req.user._id,
+    note: note || "Resubmitted after addressing requested changes",
+  });
 
   await report.save();
+  await updateProjectLifecycle(report.project, "testing", req.user._id, "Test report resubmitted");
+
+  const mentorUserId = await getTeamMentorUserId(report.team);
+  if (mentorUserId) {
+    await notifyUsers({
+      recipientIds: [mentorUserId],
+      senderId: req.user._id,
+      type: "test_report_submitted",
+      title: "Test Report Resubmitted",
+      message: `Test report "${report.title}" has been resubmitted after addressing requested changes.`,
+      relatedModel: "TestReport",
+      relatedId: report._id,
+      sendEmail: true,
+      emailSubject: `Test Report Resubmitted: ${report.title}`,
+    });
+  }
 
   return res
     .status(200)
-    .json(new ApiResponse(200, report, "Test report submitted successfully"));
-})
+    .json(new ApiResponse(200, report, "Test report resubmitted successfully"));
+});
 
 const getTestFeedback = asyncHandler(async (req, res) => {
   if (!req.user?._id) {
@@ -588,5 +619,94 @@ const getTestFeedback = asyncHandler(async (req, res) => {
 });
 
 
-export { createTestReport, updateTestReport, deleteTestReport, getTestReport, getMyTestReports, uploadTestEvidence, deleteTestEvidence, submitTestReport, reSubmitTestReport, getTestFeedback };
+const getTestHistory = asyncHandler(async (req, res) => {
+  if (!req.user?._id) {
+    throw new ApiError(401, "Unauthorized access");
+  }
+
+  const { testReportId } = req.params;
+  if (!mongoose.isValidObjectId(testReportId)) {
+    throw new ApiError(400, "Invalid test report id");
+  }
+
+  const report = await TestReport.findOne({
+    _id: testReportId,
+    isDeleted: { $ne: true },
+  })
+    .select("title team reviewStatus statusHistory submittedAt reviewedAt")
+    .populate("statusHistory.by", "fullname username role");
+
+  if (!report) {
+    throw new ApiError(404, "Test report not found");
+  }
+
+  const team = await Team.findById(report.team).select("leader teamMembers");
+  const isMember =
+    team &&
+    (team.leader.equals(req.user._id) ||
+      team.teamMembers.some((id) => id.equals(req.user._id)));
+  if (!isMember) {
+    throw new ApiError(403, "Only team members can view this history");
+  }
+
+  const reviews = await TestReview.find({ testReport: report._id })
+    .sort({ round: 1 })
+    .populate("reviewer", "fullname username");
+
+  return res.status(200).json(
+    new ApiResponse(
+      200,
+      {
+        title: report.title,
+        currentStatus: report.reviewStatus,
+        statusHistory: report.statusHistory,
+        reviews,
+      },
+      "Test report history fetched successfully"
+    )
+  );
+});
+
+const getProjectTestReports = asyncHandler(async (req, res) => {
+  if (!req.user?._id) {
+    throw new ApiError(401, "Unauthorized access");
+  }
+
+  const { projectId } = req.params;
+  if (!mongoose.isValidObjectId(projectId)) {
+    throw new ApiError(400, "Invalid project id");
+  }
+
+  const teams = await Team.find({
+    $or: [{ teamMembers: req.user._id }, { leader: req.user._id }],
+  }).select("_id");
+
+  const reports = await TestReport.find({
+    project: projectId,
+    team: { $in: teams.map((t) => t._id) },
+    isDeleted: { $ne: true },
+  })
+    .select("title reviewStatus prototypeId totalTests passedTests failedTests blockedTests submittedAt reviewedAt updatedAt")
+    .populate("prototypeId", "title version")
+    .sort({ updatedAt: -1 });
+
+  return res
+    .status(200)
+    .json(new ApiResponse(200, reports, "Project test reports fetched successfully"));
+});
+
+export {
+  createTestReport,
+  updateTestReport,
+  deleteTestReport,
+  getTestReport,
+  getMyTestReports,
+  getProjectTestReports,
+  uploadTestEvidence,
+  deleteTestEvidence,
+  submitTestReport,
+  reSubmitTestReport,
+  getTestFeedback,
+  getTestHistory,
+};
 

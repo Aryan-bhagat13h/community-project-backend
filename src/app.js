@@ -12,6 +12,15 @@ import problemRouter from "./routes/problem.routes.js";
 import teamRouter from "./routes/team.routes.js";
 import proposalRouter from "./routes/proposal.routes.js";
 import healthcheckRouter from "./routes/healthcheck.route.js";
+import testStudentRouter from "./routes/test-student.routes.js";
+import testFacultyRouter from "./routes/test-faculty.routes.js";
+import testAdminRouter from "./routes/test-admin.routes.js";
+import finalReportStudentRouter from "./routes/final-report-student.routes.js";
+import finalReportFacultyRouter from "./routes/final-report-faculty.routes.js";
+import notificationRouter from "./routes/notification.routes.js";
+import prototypeRouter from "./routes/prototype.routes.js";
+import prototypeFacultyRouter from "./routes/prototype-faculty.routes.js";
+import prototypeAdminRouter from "./routes/prototype-admin.routes.js";
 const app = express();
 
 app.use(cors({
@@ -28,13 +37,22 @@ app.use(cookieParser());
 app.use("/api/v1/users", userRouter);
 app.use("/api/v1/profile", profileRouter);
 app.use("/api/v1/students", studentRouter);
+app.use("/api/v1/faculty/test-reports", testFacultyRouter);
+app.use("/api/v1/faculty/final-reports", finalReportFacultyRouter);
+app.use("/api/v1/faculty", prototypeFacultyRouter);
 app.use("/api/v1/faculty", facultyRouter);
+app.use("/api/v1/admin/test-reports", testAdminRouter);
+app.use("/api/v1/admin", prototypeAdminRouter);
 app.use("/api/v1/admin", adminRouter);
 app.use("/api/v1/reporters", reporterRouter);
 app.use("/api/v1/problems", problemRouter);
 app.use("/api/v1/teams", teamRouter);
 app.use("/api/v1/proposals", proposalRouter);
+app.use("/api/v1/test-reports", testStudentRouter);
+app.use("/api/v1/final-reports", finalReportStudentRouter);
+app.use("/api/v1/notifications", notificationRouter);
 app.use("/api/v1/healthcheck", healthcheckRouter);
+app.use("/api/v1", prototypeRouter);
 
 app.use((req, _res, next) => {
   next({ statusCode: 404, message: `Route not found: ${req.method} ${req.originalUrl}` });

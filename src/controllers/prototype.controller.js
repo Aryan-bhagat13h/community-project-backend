@@ -5,10 +5,12 @@ import { ApiError } from "../utils/api-error.js";
 import { ApiResponse } from "../utils/api-response.js";
 import { Prototype } from "../models/prototype.models.js";
 import { Project } from "../models/project.models.js";
-import { Team } from "../models/team.models.js";
+import { Team } from "../models/team-models.js";
 import { Profile } from "../models/profile.models.js";
-import { FacultyProfile } from "../models/facultyProfile.models.js";
+import { FacultyProfile } from "../models/faculty-profile.models.js";
 import { uploadOnCloudinary, deleteFromCloudinary } from "../utils/cloudinary.js";
+import { updateProjectLifecycle } from "../utils/project-lifecycle.js";
+import { notifyUsers } from "../utils/notification.service.js";
 
 
 const EDITABLE = ["draft", "changes_requested"];
@@ -436,6 +438,24 @@ const submitPrototype = asyncHandler(async (req, res) => {
   prototype.statusHistory.push({ status: "submitted", by: req.user._id });
 
   await prototype.save();
+  await updateProjectLifecycle(
+    prototype.project,
+    "prototype_submitted",
+    req.user._id,
+    "Prototype submitted for faculty review"
+  );
+
+  await notifyUsers({
+    recipientIds: [mentorUserId],
+    senderId: req.user._id,
+    type: "general",
+    title: "New Prototype Submitted",
+    message: `Prototype "${prototype.title}" (v${prototype.version}) has been submitted for your review.`,
+    relatedModel: "Prototype",
+    relatedId: prototype._id,
+    sendEmail: true,
+    emailSubject: `Prototype Submitted: ${prototype.title}`,
+  });
 
   return res
     .status(200)
@@ -470,6 +490,26 @@ const resubmitPrototype = asyncHandler(async (req, res) => {
   prototype.statusHistory.push({ status: "submitted", by: req.user._id, note });
 
   await prototype.save();
+  await updateProjectLifecycle(
+    prototype.project,
+    "prototype_submitted",
+    req.user._id,
+    "Revised prototype resubmitted for faculty review"
+  );
+
+  if (prototype.reviewer) {
+    await notifyUsers({
+      recipientIds: [prototype.reviewer],
+      senderId: req.user._id,
+      type: "general",
+      title: "Prototype Resubmitted",
+      message: `Prototype "${prototype.title}" (v${prototype.version}) has been resubmitted for review.`,
+      relatedModel: "Prototype",
+      relatedId: prototype._id,
+      sendEmail: true,
+      emailSubject: `Prototype Resubmitted: ${prototype.title}`,
+    });
+  }
 
   return res
     .status(200)

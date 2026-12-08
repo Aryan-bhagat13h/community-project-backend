@@ -1,5 +1,20 @@
 import mongoose, { Schema } from "mongoose";
 
+export const PROJECT_STATUSES = [
+  "planning",
+  "proposal_submitted",
+  "proposal_approved",
+  "in_progress",
+  "prototype_submitted",
+  "prototype_approved",
+  "testing",
+  "testing_approved",
+  "final_report_submitted",
+  "completed",
+  "on_hold",
+  "cancelled",
+];
+
 const projectSchema = new Schema(
   {
     projectName: {
@@ -50,12 +65,46 @@ const projectSchema = new Schema(
       ref: "User",
       required: true,
     },
+    status: {
+      type: String,
+      enum: PROJECT_STATUSES,
+      default: "planning",
+    },
+    completedAt: {
+      type: Date,
+    },
+    lifecycleHistory: [
+      {
+        _id: false,
+        status: {
+          type: String,
+          enum: PROJECT_STATUSES,
+          required: true,
+        },
+        at: { type: Date, default: Date.now },
+        by: { type: Schema.Types.ObjectId, ref: "User" },
+        note: { type: String, trim: true, maxlength: 500 },
+      },
+    ],
   },
   { timestamps: true }
 );
 
+projectSchema.pre("save", function () {
+  if (this.isNew && (!this.lifecycleHistory || this.lifecycleHistory.length === 0)) {
+    this.lifecycleHistory = [
+      {
+        status: this.status || "planning",
+        by: this.createdBy,
+        note: "Project created",
+      },
+    ];
+  }
+});
+
 projectSchema.index({ team: 1 });
 projectSchema.index({ problem: 1 });
 projectSchema.index({ team: 1, problem: 1 }, { unique: true });
+projectSchema.index({ status: 1 });
 
 export const Project = mongoose.model("Project", projectSchema);

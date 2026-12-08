@@ -6,12 +6,12 @@ import { Prototype } from "../models/prototype.models.js";
 import { PrototypeReview } from "../models/prototype-review.models.js";
 import { PrototypeAuditLog, AUDIT_ACTIONS } from "../models/prototype-auditlog.models.js";
 import { Project } from "../models/project.models.js"
-import { Team } from "../models/team.models.js";
+import { Team } from "../models/team-models.js";
 import { User } from "../models/user.models.js";
 import { Profile } from "../models/profile.models.js";
-import { FacultyProfile } from "../models/facultyProfile.models.js";
-import { AdminProfile } from "../models/adminProfile.models.js";
-import { StudentProfile } from "../models/studentProfile.models.js"; 
+import { FacultyProfile } from "../models/faculty-profile.models.js";
+import { AdminProfile } from "../models/admin-profile.models.js";
+import { StudentProfile } from "../models/student-profile.models.js"; 
 
 const STATUSES = ["draft", "submitted", "under_review", "changes_requested", "approved", "rejected"];
 const REVIEWABLE = ["submitted", "under_review"];

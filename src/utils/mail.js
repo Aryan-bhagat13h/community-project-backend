@@ -97,4 +97,75 @@ const sendProblemResolved = async (to, problem) => {
   })
 }
 
-export { sendProblemResolved, sendOtpMail, sendMail, sendRegisterProblem, sendWelcomeMail }
+const sendEventMail = async (to, subject, heading, bodyHtml) => {
+  return sendMail({
+    to,
+    subject,
+    html: `
+      <div style="font-family: sans-serif; max-width: 520px; margin: auto; border: 1px solid #eee; padding: 20px; border-radius: 8px;">
+        <h2 style="margin-top: 0;">${heading}</h2>
+        ${bodyHtml}
+        <p style="color: #666; font-size: 12px; margin-top: 24px;">
+          Civic &amp; Community Project Management Platform
+        </p>
+      </div>`,
+  })
+}
+
+const sendMentorshipRequestMail = async (to, { facultyName, teamName }) => {
+  return sendEventMail(
+    to,
+    `New Mentorship Request from ${teamName}`,
+    "New Mentorship Request",
+    `<p>Hello ${facultyName || "Faculty"},</p>
+     <p>Team <strong>${teamName}</strong> has requested you to mentor their project.</p>
+     <p>Log in to your faculty dashboard to review and respond to this request.</p>`
+  )
+}
+
+const sendMentorshipDecisionMail = async (to, { teamName, facultyName, accepted }) => {
+  const statusLabel = accepted ? "Accepted" : "Declined"
+  return sendEventMail(
+    to,
+    `Mentorship Request ${statusLabel} by ${facultyName}`,
+    `Mentorship Request ${statusLabel}`,
+    `<p>Hello Team <strong>${teamName}</strong>,</p>
+     <p><strong>${facultyName}</strong> has <strong>${statusLabel.toLowerCase()}</strong> your mentorship request.</p>`
+  )
+}
+
+const sendProposalStatusMail = async (to, { proposalTitle, status, feedback }) => {
+  const label = String(status || "").replace(/_/g, " ")
+  return sendEventMail(
+    to,
+    `Proposal Update: "${proposalTitle}" is ${label}`,
+    "Project Proposal Update",
+    `<p>Your proposal <strong>${proposalTitle}</strong> has been updated to: <strong>${label}</strong>.</p>
+     ${feedback ? `<p><strong>Feedback:</strong> ${feedback}</p>` : ""}`
+  )
+}
+
+const sendReportStatusMail = async (to, { reportType, reportTitle, status, feedback, grade }) => {
+  const label = String(status || "").replace(/_/g, " ")
+  return sendEventMail(
+    to,
+    `${reportType} Update: "${reportTitle}" is ${label}`,
+    `${reportType} Update`,
+    `<p><strong>${reportTitle}</strong> status is now: <strong>${label}</strong>.</p>
+     ${grade ? `<p><strong>Grade:</strong> ${grade}</p>` : ""}
+     ${feedback ? `<p><strong>Feedback:</strong> ${feedback}</p>` : ""}`
+  )
+}
+
+export {
+  sendProblemResolved,
+  sendOtpMail,
+  sendMail,
+  sendRegisterProblem,
+  sendWelcomeMail,
+  sendEventMail,
+  sendMentorshipRequestMail,
+  sendMentorshipDecisionMail,
+  sendProposalStatusMail,
+  sendReportStatusMail,
+}

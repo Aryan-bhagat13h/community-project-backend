@@ -10,6 +10,22 @@ import {
   rejectProblem,
   setSeverityUrgency,
 } from "../controllers/admin-problem-controller.js";
+import {
+  listUsers,
+  getUserDetails,
+  updateUserStatus,
+  listFacultyProfiles,
+  verifyFacultyProfile,
+  listReporterProfiles,
+  verifyReporterProfile,
+  listAllProjects,
+  adminUpdateProjectStatus,
+  listAllProposals,
+  getDashboardStats,
+  getPlatformAnalytics,
+  getAuditLogs,
+  getActivityHistory,
+} from "../controllers/admin-platform.controller.js";
 import { verifyJwt } from "../middlewares/auth.middlerware.js";
 import { restrictedToAdmin } from "../middlewares/role.middleware.js";
 
@@ -26,5 +42,29 @@ router.get("/problems", getAllProblems);
 router.patch("/problems/:problemId/status", updateVerificationStatus);
 router.patch("/problems/:problemId/reject", rejectProblem);
 router.patch("/problems/:problemId/severity-urgency", setSeverityUrgency);
+
+// User Management
+router.get("/users", listUsers);
+router.get("/users/:userId", getUserDetails);
+router.patch("/users/:userId/status", updateUserStatus);
+
+// Faculty & Reporter Verification
+router.get("/verifications/faculty", listFacultyProfiles);
+router.patch("/verifications/faculty/:facultyId", verifyFacultyProfile);
+router.get("/verifications/reporters", listReporterProfiles);
+router.patch("/verifications/reporters/:reporterId", verifyReporterProfile);
+
+// Project & Proposal Oversight
+router.get("/projects", listAllProjects);
+router.patch("/projects/:projectId/status", adminUpdateProjectStatus);
+router.get("/proposals", listAllProposals);
+
+// Dashboard Statistics & Analytics
+router.get("/dashboard/stats", getDashboardStats);
+router.get("/dashboard/analytics", getPlatformAnalytics);
+
+// Audit Logs & Activity History
+router.get("/audit-logs", getAuditLogs);
+router.get("/activity", getActivityHistory);
 
 export default router;

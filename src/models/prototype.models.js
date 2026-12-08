@@ -154,6 +154,18 @@ const prototypeSchema = new Schema(
     },
     submittedAt: { type: Date },
     reviewedAt: { type: Date },
+    statusHistory: [
+      {
+        _id: false,
+        status: {
+          type: String,
+          enum: ["draft", "submitted", "under_review", "changes_requested", "approved", "rejected"],
+        },
+        at: { type: Date, default: Date.now },
+        by: { type: Schema.Types.ObjectId, ref: "User" },
+        note: { type: String, trim: true, maxlength: 1000 },
+      },
+    ],
   },
   { timestamps: true }
 );

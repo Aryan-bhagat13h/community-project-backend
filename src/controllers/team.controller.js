@@ -5,6 +5,7 @@ import { User } from '../models/user.models.js';
 import { JoinRequest } from '../models/join-request.model.js';
 import { ApiError } from '../utils/api-error.js';
 import { ApiResponse } from '../utils/api-response.js';
+import { notifyUsers } from '../utils/notification.service.js';
 
 const createTeam = asyncHandler(async (req, res) => {
   if (!req.user?._id) {
@@ -89,7 +90,7 @@ const addMembers = asyncHandler(async (req, res) => {
     },
     { $addToSet: { teamMembers: { $each: newIds } } },
     { new: true }
-  ).populate("teamMembers", "username fullName");
+  ).populate("teamMembers", "username fullname");
 
   if (!updatedTeam) {
     throw new ApiError(409, "Team no longer has enough free slots");
@@ -121,7 +122,7 @@ const getTeamRequests = asyncHandler(async (req, res) => {
   }
 
   const requests = await JoinRequest.find({ team: teamId, status: "pending" })
-    .populate("user", "username fullName")
+    .populate("user", "username fullname")
     .sort({ createdAt: -1 })
     .lean();
 
@@ -140,7 +141,7 @@ const acceptJoinRequest = asyncHandler(async (req, res) => {
     throw new ApiError(400, "Invalid team or request id");
   }
 
-  const team = await Team.findOne({ _id: teamId, leader: req.user._id }).select("_id");
+  const team = await Team.findOne({ _id: teamId, leader: req.user._id }).select("_id name");
   if (!team) {
     throw new ApiError(404, "Team not found");
   }
@@ -171,7 +172,7 @@ const acceptJoinRequest = asyncHandler(async (req, res) => {
       },
       { $addToSet: { teamMembers: request.user } },
       { new: true }
-    ).populate("teamMembers", "username fullName");
+    ).populate("teamMembers", "username fullname");
   } catch (err) {
     await undoAccept();
     throw err;
@@ -181,6 +182,18 @@ const acceptJoinRequest = asyncHandler(async (req, res) => {
     await undoAccept();
     throw new ApiError(409, "Team is full or the user is already a member");
   }
+
+  await notifyUsers({
+    recipientIds: [request.user],
+    senderId: req.user._id,
+    type: "general",
+    title: "Team Join Request Accepted",
+    message: `Your request to join team "${team.name}" was accepted.`,
+    relatedModel: "Team",
+    relatedId: team._id,
+    sendEmail: true,
+    emailSubject: `Welcome to ${team.name}`,
+  });
 
   return res
     .status(200)
@@ -199,7 +212,7 @@ const sendJoinRequest = asyncHandler(async (req, res) => {
 
   const { message } = req.body ?? {};
 
-  const team = await Team.findById(teamId).select("teamMembers maxMembers");
+  const team = await Team.findById(teamId).select("name leader teamMembers maxMembers");
   if (!team) {
     throw new ApiError(404, "Team not found");
   }
@@ -225,6 +238,16 @@ const sendJoinRequest = asyncHandler(async (req, res) => {
     throw err;
   }
 
+  await notifyUsers({
+    recipientIds: [team.leader],
+    senderId: req.user._id,
+    type: "general",
+    title: "New Team Join Request",
+    message: `${req.user.fullname || "A student"} requested to join team "${team.name}".`,
+    relatedModel: "Team",
+    relatedId: team._id,
+  });
+
   return res
     .status(201)
     .json(new ApiResponse(201, request, "Join request sent successfully"));
@@ -240,7 +263,7 @@ const rejectJoinRequest = asyncHandler(async (req, res) => {
     throw new ApiError(400, "Invalid team or request id");
   }
 
-  const team = await Team.findOne({ _id: teamId, leader: req.user._id }).select("_id");
+  const team = await Team.findOne({ _id: teamId, leader: req.user._id }).select("_id name");
   if (!team) {
     throw new ApiError(404, "Team not found");
   }
@@ -254,6 +277,18 @@ const rejectJoinRequest = asyncHandler(async (req, res) => {
   if (!request) {
     throw new ApiError(404, "Pending request not found");
   }
+
+  await notifyUsers({
+    recipientIds: [request.user],
+    senderId: req.user._id,
+    type: "general",
+    title: "Team Join Request Declined",
+    message: `Your request to join team "${team.name}" was declined.`,
+    relatedModel: "Team",
+    relatedId: team._id,
+    sendEmail: true,
+    emailSubject: `Team Join Request Update: ${team.name}`,
+  });
 
   return res
     .status(200)

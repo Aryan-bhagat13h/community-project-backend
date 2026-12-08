@@ -18,6 +18,9 @@ const verifyJwt = asyncHandler(async (req, _, next) => {
     if (!user) {
       throw new ApiError(401, "User is unauthorised")
     }
+    if (user.isActive === false) {
+      throw new ApiError(403, "Account is deactivated")
+    }
 
     req.user = user
     next()

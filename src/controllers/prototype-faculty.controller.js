@@ -5,7 +5,9 @@ import { ApiResponse } from "../utils/api-response.js";
 import { Prototype } from "../models/prototype.models.js";
 import { PrototypeReview } from "../models/prototype-review.models.js";
 import { Profile } from "../models/profile.models.js";
-import { FacultyProfile } from "../models/facultyProfile.models.js";
+import { FacultyProfile } from "../models/faculty-profile.models.js";
+import { updateProjectLifecycle } from "../utils/project-lifecycle.js";
+import { notifyUsers, getTeamRecipientIds } from "../utils/notification.service.js";
 
 
 const REVIEWABLE = ["submitted", "under_review"];
@@ -212,6 +214,35 @@ const recordDecision = async (prototype, req, decision, feedback, requestedChang
     { upsert: true, new: true, setDefaultsOnInsert: true }
   );
 
+  if (decision === "approved") {
+    await updateProjectLifecycle(
+      updated.project,
+      "prototype_approved",
+      req.user._id,
+      "Prototype approved by faculty"
+    );
+  }
+
+  const labelMap = {
+    approved: "Approved",
+    changes_requested: "Changes Requested",
+    rejected: "Rejected",
+  };
+  const teamRecipients = await getTeamRecipientIds(updated.team);
+  if (teamRecipients.length > 0 && labelMap[decision]) {
+    await notifyUsers({
+      recipientIds: teamRecipients,
+      senderId: req.user._id,
+      type: "general",
+      title: `Prototype ${labelMap[decision]}`,
+      message: `Prototype "${updated.title}" has been marked: ${labelMap[decision]}.${feedback ? ` Feedback: ${feedback}` : ""}`,
+      relatedModel: "Prototype",
+      relatedId: updated._id,
+      sendEmail: true,
+      emailSubject: `Prototype ${labelMap[decision]}: ${updated.title}`,
+    });
+  }
+
   return { updated, review };
 };
 
@@ -315,7 +346,7 @@ const getPrototypeDetails = asyncHandler(async (req, res) => {
   const prototype = await loadAssignedPrototype(req);
 
   await prototype.populate([
-    { path: "project", select: "title name" },
+    { path: "project", select: "projectName status" },
     { path: "team", select: "name leader teamMembers" },
     { path: "submittedBy", select: "fullname username email" },
     { path: "reviewer", select: "fullname username" },

@@ -5,6 +5,8 @@ import { ApiResponse } from "../utils/api-response.js";
 import { Team } from "../models/team-models.js";
 import { Project } from "../models/project.models.js";
 import { Proposal } from "../models/proposal.models.js";
+import { updateProjectLifecycle } from "../utils/project-lifecycle.js";
+import { notifyUsers, getTeamMentorUserId } from "../utils/notification.service.js";
 
 
 const buildProposalFields = (body, isCreate) => {
@@ -168,6 +170,7 @@ const createProposal = asyncHandler(async (req, res) => {
     project: project._id,
     team: project.team,
     createdBy: req.user._id,
+    statusHistory: [{ status: "draft", by: req.user._id, note: "Proposal draft created" }],
   });
   proposal.set(fields);
 
@@ -207,7 +210,7 @@ const updateProposal = asyncHandler(async (req, res) => {
   if (!existing) {
     throw new ApiError(404, "Proposal not found");
   }
-  if (existing.status !== "draft") {
+  if (!["draft", "needs_revision"].includes(existing.status)) {
     throw new ApiError(409, `A ${existing.status} proposal can no longer be edited`);
   }
 
@@ -218,7 +221,7 @@ const updateProposal = asyncHandler(async (req, res) => {
   }
 
   const proposal = await Proposal.findOneAndUpdate(
-    { _id: proposalId, team: { $in: teamIds }, status: "draft" },
+    { _id: proposalId, team: { $in: teamIds }, status: { $in: ["draft", "needs_revision"] } },
     { $set: fields },
     { new: true, runValidators: true }
   );
@@ -271,12 +274,28 @@ const getProposal = asyncHandler(async (req, res) => {
   }
 
   const proposal = await Proposal.findById(proposalId)
-    .populate("project", "projectName projectDescription")
+    .populate("project", "projectName projectDescription status")
     .populate("team", "name leader teamMembers")
-    .populate("createdBy", "username fullname");
+    .populate("createdBy", "username fullname")
+    .populate("approvedBy", "username fullname")
+    .populate("rejectedBy", "username fullname")
+    .populate("suggestions.suggestedBy", "username fullname");
 
   if (!proposal) {
     throw new ApiError(404, "Proposal not found");
+  }
+
+  const userId = String(req.user._id);
+  const isAdmin = req.user.role === "admin";
+  const isTeamMember =
+    proposal.team &&
+    (String(proposal.team.leader) === userId ||
+      (proposal.team.teamMembers || []).some((m) => String(m) === userId));
+  const mentorUserId = proposal.team ? await getTeamMentorUserId(proposal.team._id) : null;
+  const isMentor = mentorUserId === userId;
+
+  if (!isAdmin && !isTeamMember && !isMentor) {
+    throw new ApiError(403, "You are not authorized to view this proposal");
   }
 
   return res
@@ -284,4 +303,183 @@ const getProposal = asyncHandler(async (req, res) => {
     .json(new ApiResponse(200, proposal, "Proposal fetched successfully"));
 });
 
-export { createProposal, updateProposal, deleteProposal, getProposal };
+const submitProposal = asyncHandler(async (req, res) => {
+  if (!req.user?._id) {
+    throw new ApiError(401, "Unauthorised access");
+  }
+
+  const { proposalId } = req.params;
+  if (!mongoose.Types.ObjectId.isValid(proposalId)) {
+    throw new ApiError(400, "Invalid proposal id");
+  }
+
+  const teamIds = await Team.distinct("_id", { teamMembers: req.user._id });
+  const proposal = await Proposal.findOne({ _id: proposalId, team: { $in: teamIds } });
+  if (!proposal) {
+    throw new ApiError(404, "Proposal not found");
+  }
+
+  if (proposal.status === "needs_revision") {
+    throw new ApiError(409, "Use the resubmit endpoint after addressing requested revisions");
+  }
+  if (proposal.status !== "draft") {
+    throw new ApiError(409, `Only draft proposals can be submitted (currently ${proposal.status})`);
+  }
+
+  proposal.status = "submitted";
+  proposal.submittedAt = new Date();
+  proposal.statusHistory.push({ status: "submitted", by: req.user._id });
+  await proposal.save();
+
+  await updateProjectLifecycle(
+    proposal.project,
+    "proposal_submitted",
+    req.user._id,
+    "Project proposal submitted for faculty review"
+  );
+
+  const mentorUserId = await getTeamMentorUserId(proposal.team);
+  if (mentorUserId) {
+    await notifyUsers({
+      recipientIds: [mentorUserId],
+      senderId: req.user._id,
+      type: "proposal_submitted",
+      title: "New Proposal Submitted",
+      message: `Proposal "${proposal.title}" has been submitted for your review.`,
+      relatedModel: "Proposal",
+      relatedId: proposal._id,
+      sendEmail: true,
+      emailSubject: `Proposal Submitted: ${proposal.title}`,
+    });
+  }
+
+  return res
+    .status(200)
+    .json(new ApiResponse(200, proposal, "Proposal submitted successfully"));
+});
+
+const resubmitProposal = asyncHandler(async (req, res) => {
+  if (!req.user?._id) {
+    throw new ApiError(401, "Unauthorised access");
+  }
+
+  const { proposalId } = req.params;
+  if (!mongoose.Types.ObjectId.isValid(proposalId)) {
+    throw new ApiError(400, "Invalid proposal id");
+  }
+
+  const teamIds = await Team.distinct("_id", { teamMembers: req.user._id });
+  const proposal = await Proposal.findOne({ _id: proposalId, team: { $in: teamIds } });
+  if (!proposal) {
+    throw new ApiError(404, "Proposal not found");
+  }
+
+  if (proposal.status !== "needs_revision") {
+    throw new ApiError(409, "Only proposals needing revision can be resubmitted");
+  }
+
+  const note = typeof req.body?.note === "string" ? req.body.note.trim() : undefined;
+  proposal.status = "submitted";
+  proposal.submittedAt = new Date();
+  proposal.statusHistory.push({
+    status: "submitted",
+    by: req.user._id,
+    note: note || "Resubmitted after addressing faculty suggestions",
+  });
+  await proposal.save();
+
+  await updateProjectLifecycle(
+    proposal.project,
+    "proposal_submitted",
+    req.user._id,
+    "Project proposal resubmitted for faculty review"
+  );
+
+  const mentorUserId = await getTeamMentorUserId(proposal.team);
+  if (mentorUserId) {
+    await notifyUsers({
+      recipientIds: [mentorUserId],
+      senderId: req.user._id,
+      type: "proposal_resubmitted",
+      title: "Proposal Resubmitted",
+      message: `Proposal "${proposal.title}" has been resubmitted after revisions.`,
+      relatedModel: "Proposal",
+      relatedId: proposal._id,
+      sendEmail: true,
+      emailSubject: `Proposal Resubmitted: ${proposal.title}`,
+    });
+  }
+
+  return res
+    .status(200)
+    .json(new ApiResponse(200, proposal, "Proposal resubmitted successfully"));
+});
+
+const resolveSuggestion = asyncHandler(async (req, res) => {
+  if (!req.user?._id) {
+    throw new ApiError(401, "Unauthorised access");
+  }
+
+  const { proposalId, suggestionId } = req.params;
+  if (
+    !mongoose.Types.ObjectId.isValid(proposalId) ||
+    !mongoose.Types.ObjectId.isValid(suggestionId)
+  ) {
+    throw new ApiError(400, "Invalid proposal or suggestion id");
+  }
+
+  const teamIds = await Team.distinct("_id", { teamMembers: req.user._id });
+  const proposal = await Proposal.findOneAndUpdate(
+    {
+      _id: proposalId,
+      team: { $in: teamIds },
+      "suggestions._id": suggestionId,
+    },
+    {
+      $set: {
+        "suggestions.$.isResolved": true,
+        "suggestions.$.resolvedAt": new Date(),
+      },
+    },
+    { new: true }
+  ).select("title status suggestions");
+
+  if (!proposal) {
+    throw new ApiError(404, "Proposal or suggestion not found");
+  }
+
+  return res
+    .status(200)
+    .json(new ApiResponse(200, proposal, "Suggestion marked as resolved"));
+});
+
+const getMyProposals = asyncHandler(async (req, res) => {
+  if (!req.user?._id) {
+    throw new ApiError(401, "Unauthorised access");
+  }
+
+  const teamIds = await Team.distinct("_id", {
+    $or: [{ teamMembers: req.user._id }, { leader: req.user._id }],
+  });
+
+  const proposals = await Proposal.find({ team: { $in: teamIds } })
+    .select("title status project team submittedAt approvedAt rejectedAt updatedAt")
+    .populate("project", "projectName status")
+    .populate("team", "name")
+    .sort({ updatedAt: -1 });
+
+  return res
+    .status(200)
+    .json(new ApiResponse(200, proposals, "Proposals fetched successfully"));
+});
+
+export {
+  createProposal,
+  updateProposal,
+  deleteProposal,
+  getProposal,
+  getMyProposals,
+  submitProposal,
+  resubmitProposal,
+  resolveSuggestion,
+};

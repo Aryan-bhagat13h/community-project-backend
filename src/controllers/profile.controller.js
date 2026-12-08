@@ -9,7 +9,7 @@ const createProfile = asyncHandler(async (req, res) => {
     throw new ApiError(401, "Unauthorized access");
   }
 
-  const { phone, bio, name } = req.body;
+  const { phone, bio, name } = req.body ?? {};
 
   if (!phone || String(phone).trim() === "") {
     throw new ApiError(400, "Phone is required");

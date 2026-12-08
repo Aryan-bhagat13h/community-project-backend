@@ -5,6 +5,7 @@ import { ApiResponse } from "../utils/api-response.js";
 import { Profile } from "../models/profile.models.js";
 import { AdminProfile } from "../models/admin-profile.models.js";
 import { ROLE_PROFILE_MODEL } from "../models/role-profile.models.js";
+import { recordAuditLog } from "../utils/audit-log.service.js";
 
 const optionalString = (v) => (v === undefined ? undefined : String(v).trim());
 
@@ -56,7 +57,7 @@ const parseUserId = (value) => {
 const createAdminProfile = asyncHandler(async (req, res) => {
   await requireSuperAdmin(req);
 
-  const { userId, adminType, department, responsibilities } = req.body;
+  const { userId, adminType, department, responsibilities } = req.body ?? {};
   const targetUserId = parseUserId(userId);
 
   const profile = await Profile.findOne({ user: targetUserId });
@@ -88,6 +89,15 @@ const createAdminProfile = asyncHandler(async (req, res) => {
     throw err;
   }
 
+  await recordAuditLog({
+    req,
+    action: "admin_created",
+    targetModel: "AdminProfile",
+    targetId: adminProfile._id,
+    summary: `Admin profile (${adminProfile.adminType}) created for user ${targetUserId}`,
+    details: { targetUserId, adminType: adminProfile.adminType },
+  });
+
   return res
     .status(201)
     .json(new ApiResponse(201, adminProfile, "Admin profile created successfully"));
@@ -108,7 +118,7 @@ const updateAdminProfile = asyncHandler(async (req, res) => {
     throw new ApiError(404, "Admin profile not found");
   }
 
-  const { department, responsibilities } = req.body;
+  const { department, responsibilities } = req.body ?? {};
   const updatedFields = {};
 
   if (department !== undefined) updatedFields.department = optionalString(department);
@@ -174,6 +184,15 @@ const changeAdminType = asyncHandler(async (req, res) => {
   if (!adminProfile) {
     throw new ApiError(404, "Admin profile not found");
   }
+
+  await recordAuditLog({
+    req,
+    action: "admin_type_changed",
+    targetModel: "AdminProfile",
+    targetId: adminProfile._id,
+    summary: `Admin type changed to ${adminType} for user ${targetUserId}`,
+    details: { targetUserId, adminType },
+  });
 
   return res
     .status(200)
