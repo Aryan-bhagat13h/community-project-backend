@@ -103,6 +103,7 @@ const createFinalReport = asyncHandler(async (req, res) => {
     throw new ApiError(409, "This project already has an active or approved final report");
   }
 
+  const body = req.body ?? {};
   const {
     title,
     executiveSummary,
@@ -111,7 +112,7 @@ const createFinalReport = asyncHandler(async (req, res) => {
     conclusion,
     repositoryUrl,
     demoUrl,
-  } = req.body;
+  } = body;
 
   if (!text(title)) {
     throw new ApiError(400, "Title is required");
@@ -132,12 +133,12 @@ const createFinalReport = asyncHandler(async (req, res) => {
     approvedTestReport: approvedTestReport?._id,
     title: text(title),
     executiveSummary: text(executiveSummary),
-    objectivesAchieved: toList(req.body.objectivesAchieved, "objectivesAchieved", 30),
+    objectivesAchieved: toList(body.objectivesAchieved, "objectivesAchieved", 30),
     methodology: text(methodology),
-    keyFindings: toList(req.body.keyFindings, "keyFindings", 30),
+    keyFindings: toList(body.keyFindings, "keyFindings", 30),
     impactAnalysis: text(impactAnalysis),
-    challengesFaced: toList(req.body.challengesFaced, "challengesFaced", 30),
-    futureScope: toList(req.body.futureScope, "futureScope", 30),
+    challengesFaced: toList(body.challengesFaced, "challengesFaced", 30),
+    futureScope: toList(body.futureScope, "futureScope", 30),
     conclusion: text(conclusion),
     repositoryUrl: text(repositoryUrl),
     demoUrl: text(demoUrl),

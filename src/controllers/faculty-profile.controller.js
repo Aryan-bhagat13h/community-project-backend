@@ -31,7 +31,7 @@ const createFacultyProfile = asyncHandler(async (req, res) => {
     facultyId, institution, department, designation,
     qualifications, expertise, researchInterests, subjects, mentorshipAreas,
     experience, availability, maxTeams, linkedin, profileUrl,
-  } = req.body;
+  } = req.body ?? {};
 
   if (!institution || String(institution).trim() === "") {
     throw new ApiError(400, "Institution is required");
@@ -104,7 +104,7 @@ const updateFacultyProfile = asyncHandler(async (req, res) => {
     facultyId, institution, department, designation,
     qualifications, expertise, researchInterests, subjects, mentorshipAreas,
     experience, availability, maxTeams, linkedin, profileUrl,
-  } = req.body;
+  } = req.body ?? {};
 
   const updatedFields = {};
 

@@ -4,6 +4,7 @@ import { asyncHandler } from "../utils/async-handler.js";
 import { ApiError } from '../utils/api-error.js';
 import { ApiResponse } from '../utils/api-response.js';
 import { uploadOnCloudinary } from '../utils/cloudinary.js';
+import { Project } from "../models/project.models.js";
 
 const toBoolean = (v, field) => {
   if (typeof v === "boolean") return v;
@@ -77,7 +78,7 @@ const registerProblem = asyncHandler(async (req, res) => {
     affectedGroups,
     impactAreas,
     impactDescription,
-  } = req.body;
+  } = req.body ?? {};
 
   // Required text fields
   const requiredFields = { title, category, problemType, preferredCommunication, locationType };
@@ -108,7 +109,7 @@ const registerProblem = asyncHandler(async (req, res) => {
   }
 
   // location
-  let { coordinates } = req.body;
+  let { coordinates } = req.body ?? {};
   if (typeof coordinates === "string") {
     try {
       coordinates = JSON.parse(coordinates);
@@ -221,10 +222,18 @@ const updateProblem = asyncHandler(async (req, res) => {
   for (const field of ["description", "subCategory", "currentSituation", "expectedOutcome", "affectedGroups"]) {
     const value = body[field];
     if (value === undefined) continue;
-    if (!Array.isArray(value)) {
-      throw new ApiError(400, `${field} must be an array`);
+    if (Array.isArray(value)) {
+      updatedFields[field] = value.map((i) => String(i).trim()).filter(Boolean);
+    } else if (typeof value === "string") {
+      updatedFields[field] =
+        field === "subCategory" || field === "affectedGroups"
+          ? value.split(",").map((i) => i.trim()).filter(Boolean)
+          : value.trim()
+            ? [value.trim()]
+            : [];
+    } else {
+      throw new ApiError(400, `${field} must be an array or string`);
     }
-    updatedFields[field] = value.map((i) => String(i).trim()).filter(Boolean);
   }
 
   for (const field of ["isPopulationAffected", "hasAffectedGroups"]) {
@@ -339,18 +348,28 @@ const trackProblem = asyncHandler(async (req, res) => {
   }
 
   const problem = await Problem.findOne({ _id: problemId, isDeleted: false })
-    .select(
-      "title category problemType locationType severity urgency verificationStatus isRejected rejectionReason rejectedAt reportedBy createdAt updatedAt"
-    )
+    .select("-__v -isDeleted -deletedAt -deletedBy -deleteReason")
     .populate("reportedBy", "username fullname")
+    .populate("adoptedBy", "username fullname")
     .lean();
 
   if (!problem) {
     throw new ApiError(404, "Problem not found");
   }
 
+  const linkedProject = await Project.findOne({ problem: problem._id })
+    .sort({ updatedAt: -1 })
+    .select("projectName status completedAt updatedAt")
+    .lean();
+
   return res
     .status(200)
-    .json(new ApiResponse(200, problem, "Problem fetched successfully"));
+    .json(
+      new ApiResponse(
+        200,
+        { ...problem, project: linkedProject || null },
+        "Problem fetched successfully"
+      )
+    );
 });
 export { registerProblem, trackProblem, deleteProblem, updateProblem };

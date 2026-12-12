@@ -181,7 +181,7 @@ const assignTestReviewer = asyncHandler(async (req, res) => {
     throw new ApiError(409, "A reviewer was already assigned. Use the reassign endpoint to change it");
   }
 
-  const faculty = await loadVerifiedFaculty(req.body.reviewerId);
+  const faculty = await loadVerifiedFaculty((req.body ?? {}).reviewerId);
 
   const updated = await TestReport.findOneAndUpdate(
     { _id: report._id, reviewStatus: { $in: ASSIGNABLE }, reviewerAssignedBy: null },
@@ -222,12 +222,13 @@ const reassignTestReviewer = asyncHandler(async (req, res) => {
     throw new ApiError(409, "No reviewer was assigned yet. Use the assign endpoint instead");
   }
 
-  const reason = String(req.body.reason ?? "").trim();
+  const body = req.body ?? {};
+  const reason = String(body.reason ?? "").trim();
   if (reason.length < 5) {
     throw new ApiError(400, "Reason is required (at least 5 characters)");
   }
 
-  const faculty = await loadVerifiedFaculty(req.body.reviewerId);
+  const faculty = await loadVerifiedFaculty(body.reviewerId);
   if (report.reviewer.equals(faculty._id)) {
     throw new ApiError(400, "This faculty member is already the reviewer");
   }

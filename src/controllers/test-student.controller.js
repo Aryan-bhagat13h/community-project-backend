@@ -81,20 +81,21 @@ const createTestReport = asyncHandler(async (req, res) => {
     );
   }
 
-  const { title, description, testingMethod, testingSummary } = req.body;
+  const body = req.body ?? {};
+  const { title, description, testingMethod, testingSummary } = body;
 
   if (!text(title)) {
     throw new ApiError(400, "Title is required");
   }
 
-  const testCases = toObjectList(req.body.testCases, "testCases", 200, (c) => ({
+  const testCases = toObjectList(body.testCases, "testCases", 200, (c) => ({
     name: text(c.name),
     expectedResult: text(c.expectedResult),
     actualResult: text(c.actualResult),
     status: text(c.status)?.toLowerCase(),
   }));
 
-  const bugsFound = toObjectList(req.body.bugsFound, "bugsFound", 100, (b) => ({
+  const bugsFound = toObjectList(body.bugsFound, "bugsFound", 100, (b) => ({
     description: text(b.description),
     severity: text(b.severity)?.toLowerCase(),
     status: text(b.status)?.toLowerCase(),
@@ -107,8 +108,8 @@ const createTestReport = asyncHandler(async (req, res) => {
     testingSummary: text(testingSummary),
     testCases,
     bugsFound,
-    userFeedback: toList(req.body.userFeedback, "userFeedback", 50),
-    limitations: toList(req.body.limitations, "limitations", 30),
+    userFeedback: toList(body.userFeedback, "userFeedback", 50),
+    limitations: toList(body.limitations, "limitations", 30),
 
     prototypeId: prototype._id,
     project: prototype.project,

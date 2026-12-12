@@ -8,6 +8,7 @@ import { Project } from "../models/project.models.js";
 import {Team} from '../models/team-models.js';
 import { FacultyProfile } from "../models/faculty-profile.models.js";
 import { Profile } from "../models/profile.models.js";
+import { User } from "../models/user.models.js";
 import { ROLE_PROFILE_MODEL } from "../models/role-profile.models.js";
 import { ProgressUpdate } from "../models/progress-update.models.js";
 import {
@@ -25,8 +26,7 @@ const browseProblems = asyncHandler(async (req, res) => {
     severity: ["low", "moderate", "high", "critical"],
     urgency: ["low", "moderate", "urgent", "emergency"],
     locationType: [
-      "household", "locality", "village", "town", "city",
-      "district", "state", "regional", "national", "other",
+      "urban", "rural", "semi_urban", "campus", "other",
     ],
   };
 
@@ -45,6 +45,23 @@ const browseProblems = asyncHandler(async (req, res) => {
     isDeleted: false,
     isRejected: { $ne: true },
   };
+
+  if (String(req.query.adopted) === "true") {
+    const userTeams = await Team.find({
+      $or: [{ leader: req.user._id }, { teamMembers: req.user._id }],
+    })
+      .select("leader teamMembers")
+      .lean();
+    const eligibleAdopters = new Set([String(req.user._id)]);
+    for (const t of userTeams) {
+      if (t.leader) eligibleAdopters.add(String(t.leader));
+      for (const m of t.teamMembers || []) eligibleAdopters.add(String(m));
+    }
+    filter.isAdopted = true;
+    filter.adoptedBy = { $in: [...eligibleAdopters] };
+  } else if (String(req.query.includeAdopted) !== "true") {
+    filter.isAdopted = { $ne: true };
+  }
 
   for (const [field, allowed] of Object.entries(allowedValues)) {
     const list = toList(req.query[field]);
@@ -77,7 +94,7 @@ const browseProblems = asyncHandler(async (req, res) => {
   const [problems, total] = await Promise.all([
     Problem.find(filter)
       .select(
-        "title description category subCategory location locationType severity urgency skills approxNoPeopleAffected affectedGroups problemPhoto reportedBy createdAt"
+        "title description category subCategory location locationType severity urgency skills approxNoPeopleAffected affectedGroups problemPhoto isAdopted adoptedBy reportedBy createdAt"
       )
       .populate("reportedBy", "username fullname")
       .sort({ [sortBy]: sortOrder, _id: -1 })
@@ -180,7 +197,7 @@ const getSavedProblems = asyncHandler(async(req,res) => {
       .populate({
         path: "problem",
         match: { isDeleted: false },
-        select: "title description location locationType severity urgency skills problemPhoto reportedBy verificationStatus",
+        select: "title description location locationType severity urgency skills problemPhoto isAdopted adoptedBy reportedBy verificationStatus",
         populate: { path: "reportedBy", select: "username fullname" },
       })
       .lean(),
@@ -245,6 +262,14 @@ const abandonProblem = asyncHandler(async (req, res) => {
   const { problemId } = req.params;
   if (!mongoose.Types.ObjectId.isValid(problemId)) {
     throw new ApiError(400, "Invalid problem id");
+  }
+
+  const hasActiveProject = await Project.exists({
+    problem: problemId,
+    status: { $ne: "cancelled" },
+  });
+  if (hasActiveProject) {
+    throw new ApiError(409, "Cannot abandon a problem that already has an active project");
   }
 
   const problem = await Problem.findOneAndUpdate(
@@ -367,7 +392,7 @@ const getMyProjects = asyncHandler(async (req, res) => {
 
   const [projects, total] = await Promise.all([
     Project.find(filter)
-      .select("projectName projectDescription technologies estimatedDuration problem team createdAt")
+      .select("projectName projectDescription status technologies estimatedDuration problem team createdAt")
       .populate("problem", "title category severity urgency problemPhoto")
       .populate("team", "name")
       .sort({ createdAt: -1, _id: -1 })
@@ -532,11 +557,16 @@ const findMentor = asyncHandler(async (req, res) => {
     throw new ApiError(400, "Invalid project id");
   }
 
+  const page = Math.max(parseInt(req.query.page, 10) || 1, 1);
   const limit = Math.min(Math.max(parseInt(req.query.limit, 10) || 10, 1), 30);
   const escapeRegex = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const asString = (v) => (typeof v === "string" && v.trim() ? v.trim() : undefined);
 
-  // Any member of the team can look for a mentor
-  const team = await Team.findOne({ _id: teamId, teamMembers: req.user._id }).select("leader");
+  // Any member or leader of the team can look for a mentor
+  const team = await Team.findOne({
+    _id: teamId,
+    $or: [{ leader: req.user._id }, { teamMembers: req.user._id }],
+  }).select("leader");
   if (!team) {
     throw new ApiError(404, "Team not found");
   }
@@ -581,31 +611,125 @@ const findMentor = asyncHandler(async (req, res) => {
   adoptedProblems.forEach(addProblem);
 
   const keywords = [...keywordSet].slice(0, 30);
-  if (keywords.length === 0) {
-    throw new ApiError(409, "Adopt a problem or create a project first so mentors can be matched");
-  }
-
   const matchers = keywords.map((k) => ({
     keyword: k,
     regex: new RegExp(k.length < 4 ? `\\b${escapeRegex(k)}\\b` : escapeRegex(k), "i"),
   }));
   const regexes = matchers.map((m) => m.regex);
 
-  const candidates = await FacultyProfile.find({
-    verificationStatus: "verified",
-    $or: [
-      { mentorshipAreas: { $in: regexes } },
-      { expertise: { $in: regexes } },
-      { researchInterests: { $in: regexes } },
-    ],
-  })
-    .select("institution department designation expertise researchInterests mentorshipAreas experience availability linkedin profileUrl isRequested")
+  const facultyFilter = { verificationStatus: "verified" };
+
+  if (String(req.query.availableOnly) === "true") {
+    facultyFilter.isRequested = { $ne: true };
+  }
+
+  const department = asString(req.query.department);
+  if (department) {
+    facultyFilter.department = new RegExp(escapeRegex(department), "i");
+  }
+
+  const institution = asString(req.query.institution);
+  if (institution) {
+    facultyFilter.institution = new RegExp(escapeRegex(institution), "i");
+  }
+
+  const expertise = asString(req.query.expertise);
+  if (expertise) {
+    const expRegexes = expertise
+      .split(",")
+      .map((s) => s.trim())
+      .filter(Boolean)
+      .map((s) => new RegExp(escapeRegex(s), "i"));
+    if (expRegexes.length > 0) {
+      facultyFilter.$and = facultyFilter.$and || [];
+      facultyFilter.$and.push({
+        $or: [
+          { expertise: { $in: expRegexes } },
+          { mentorshipAreas: { $in: expRegexes } },
+          { researchInterests: { $in: expRegexes } },
+        ],
+      });
+    }
+  }
+
+  const search = asString(req.query.search);
+  if (search) {
+    const searchPattern = new RegExp(escapeRegex(search), "i");
+    const matchingUsers = await User.find({
+      role: "faculty",
+      isActive: { $ne: false },
+      $or: [{ fullname: searchPattern }, { username: searchPattern }, { email: searchPattern }],
+    })
+      .select("_id")
+      .lean();
+
+    const matchingProfiles = await Profile.find({
+      $and: [
+        {
+          $or: [
+            { roleProfileModel: ROLE_PROFILE_MODEL.faculty, roleProfile: { $exists: true } },
+            { faculty_profile: { $exists: true, $ne: null } },
+          ],
+        },
+        {
+          $or: [
+            { user: { $in: matchingUsers.map((u) => u._id) } },
+            { name: searchPattern },
+          ],
+        },
+      ],
+    })
+      .select("roleProfile faculty_profile")
+      .lean();
+
+    const matchedFacultyIds = matchingProfiles
+      .map((p) => p.roleProfile || p.faculty_profile)
+      .filter(Boolean);
+
+    facultyFilter.$and = facultyFilter.$and || [];
+    facultyFilter.$and.push({
+      $or: [
+        ...(matchedFacultyIds.length > 0 ? [{ _id: { $in: matchedFacultyIds } }] : []),
+        { institution: searchPattern },
+        { department: searchPattern },
+        { designation: searchPattern },
+        { expertise: searchPattern },
+        { researchInterests: searchPattern },
+        { mentorshipAreas: searchPattern },
+        { subjects: searchPattern },
+      ],
+    });
+  }
+
+  const candidates = await FacultyProfile.find(facultyFilter)
+    .select(
+      "institution department designation qualifications expertise researchInterests subjects mentorshipAreas experience availability linkedin profileUrl isRequested"
+    )
+    .sort({ isRequested: 1, experience: -1 })
     .limit(200)
     .lean();
 
-  const fieldWeights = { mentorshipAreas: 3, expertise: 2, researchInterests: 2 };
+  const candidateIds = candidates.map((f) => f._id);
+  const baseProfiles = await Profile.find({
+    $or: [
+      { roleProfile: { $in: candidateIds }, roleProfileModel: ROLE_PROFILE_MODEL.faculty },
+      { faculty_profile: { $in: candidateIds } },
+    ],
+  })
+    .select("user roleProfile faculty_profile profilePhoto bio name")
+    .populate("user", "username fullname isActive")
+    .lean();
 
-  const ranked = candidates
+  const profileByFaculty = new Map(
+    baseProfiles.map((p) => [String(p.roleProfile || p.faculty_profile), p])
+  );
+  const fieldWeights = { mentorshipAreas: 3, expertise: 2, researchInterests: 2, subjects: 1 };
+
+  const rankedAll = candidates
+    .filter((f) => {
+      const bp = profileByFaculty.get(String(f._id));
+      return !bp?.user || bp.user.isActive !== false;
+    })
     .map((f) => {
       const matchedOn = new Set();
       let matchScore = 0;
@@ -618,27 +742,50 @@ const findMentor = asyncHandler(async (req, res) => {
           }
         }
       }
+      const bp = profileByFaculty.get(String(f._id));
+      const user = bp?.user
+        ? { _id: bp.user._id, username: bp.user.username, fullname: bp.user.fullname }
+        : null;
       const { isRequested, ...rest } = f;
-      return { ...rest, isAvailableForMentoring: !isRequested, matchScore, matchedOn: [...matchedOn] };
+      return {
+        ...rest,
+        isAvailableForMentoring: !isRequested,
+        matchScore,
+        matchedOn: [...matchedOn],
+        profilePhoto: bp?.profilePhoto ?? null,
+        bio: bp?.bio ?? null,
+        user,
+      };
     })
-    .sort((a, b) => b.matchScore - a.matchScore || (b.experience ?? 0) - (a.experience ?? 0))
-    .slice(0, limit);
+    .sort(
+      (a, b) =>
+        b.matchScore - a.matchScore ||
+        Number(b.isAvailableForMentoring) - Number(a.isAvailableForMentoring) ||
+        (b.experience ?? 0) - (a.experience ?? 0)
+    );
 
-  const baseProfiles = await Profile.find({
-    roleProfile: { $in: ranked.map((f) => f._id) },
-    roleProfileModel: ROLE_PROFILE_MODEL.faculty,
-  })
-    .select("user roleProfile")
-    .populate("user", "username fullname")
-    .lean();
+  const total = rankedAll.length;
+  const totalPages = Math.ceil(total / limit);
+  const mentors = rankedAll.slice((page - 1) * limit, page * limit);
 
-  const userByFaculty = new Map(baseProfiles.map((p) => [String(p.roleProfile), p.user]));
-
-  const mentors = ranked.map((f) => ({ ...f, user: userByFaculty.get(String(f._id)) ?? null }));
-
-  return res
-    .status(200)
-    .json(new ApiResponse(200, { keywords, mentors }, "Mentors fetched successfully"));
+  return res.status(200).json(
+    new ApiResponse(
+      200,
+      {
+        keywords,
+        mentors,
+        pagination: {
+          total,
+          page,
+          limit,
+          totalPages,
+          hasNextPage: page < totalPages,
+          hasPrevPage: page > 1,
+        },
+      },
+      "Mentors fetched successfully"
+    )
+  );
 });
 
 const sendMentorRequest = asyncHandler(async (req, res) => {
@@ -662,6 +809,18 @@ const sendMentorRequest = asyncHandler(async (req, res) => {
   });
   if (teamAlreadyRequested) {
     throw new ApiError(409, "Your team already has a pending or accepted mentor request");
+  }
+
+  const baseProfile = await Profile.findOne({
+    roleProfile: facultyId,
+    roleProfileModel: ROLE_PROFILE_MODEL.faculty,
+  })
+    .select("user")
+    .populate("user", "isActive")
+    .lean();
+
+  if (baseProfile?.user && baseProfile.user.isActive === false) {
+    throw new ApiError(404, "Mentor not found");
   }
 
   const faculty = await FacultyProfile.findOneAndUpdate(
@@ -848,10 +1007,12 @@ const getTeamMentor = asyncHandler(async (req, res) => {
   }
 
   const baseProfile = await Profile.findOne({
-    roleProfile: faculty._id,
-    roleProfileModel: ROLE_PROFILE_MODEL.faculty,
+    $or: [
+      { roleProfile: faculty._id, roleProfileModel: ROLE_PROFILE_MODEL.faculty },
+      { faculty_profile: faculty._id },
+    ],
   })
-    .select("user")
+    .select("user profilePhoto")
     .populate("user", "fullname username email")
     .lean();
 
@@ -894,9 +1055,21 @@ const viewFacultyProfile = asyncHandler(async (req, res) => {
     roleProfile: faculty._id,
     roleProfileModel: ROLE_PROFILE_MODEL.faculty,
   })
-    .select("user")
-    .populate("user", "username fullname")
+    .select("user profilePhoto bio name")
+    .populate("user", "username fullname isActive")
     .lean();
+
+  if (baseProfile?.user && baseProfile.user.isActive === false) {
+    throw new ApiError(404, "Faculty not found");
+  }
+
+  const user = baseProfile?.user
+    ? {
+        _id: baseProfile.user._id,
+        username: baseProfile.user.username,
+        fullname: baseProfile.user.fullname,
+      }
+    : null;
 
   const { isRequested, ...details } = faculty;
 
@@ -905,7 +1078,9 @@ const viewFacultyProfile = asyncHandler(async (req, res) => {
       200,
       {
         ...details,
-        user: baseProfile?.user ?? null,
+        profilePhoto: baseProfile?.profilePhoto ?? null,
+        bio: baseProfile?.bio ?? null,
+        user,
         isAvailableForMentoring: !isRequested,
       },
       "Faculty profile fetched successfully"

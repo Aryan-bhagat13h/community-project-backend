@@ -482,8 +482,8 @@ const getDashboardStats = asyncHandler(async (_req, res) => {
     Team.countDocuments(),
     Project.aggregate([{ $group: { _id: "$status", count: { $sum: 1 } } }]),
     Proposal.aggregate([{ $group: { _id: "$status", count: { $sum: 1 } } }]),
-    Prototype.aggregate([{ $match: { isDeleted: { $ne: true } } }, { $group: { _id: "$reviewStatus", count: { $sum: 1 } } }]),
-    Prototype.countDocuments({ isDeleted: { $ne: true }, isFlagged: true }),
+    Prototype.aggregate([{ $match: { isRemoved: { $ne: true } } }, { $group: { _id: "$reviewStatus", count: { $sum: 1 } } }]),
+    Prototype.countDocuments({ isRemoved: { $ne: true }, isFlagged: true }),
     TestReport.aggregate([{ $match: { isDeleted: { $ne: true } } }, { $group: { _id: "$reviewStatus", count: { $sum: 1 } } }]),
     TestReport.aggregate([
       { $match: { isDeleted: { $ne: true }, totalTests: { $gt: 0 } } },

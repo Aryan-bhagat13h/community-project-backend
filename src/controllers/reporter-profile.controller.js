@@ -40,7 +40,7 @@ const createReporterProfile = asyncHandler(async (req, res) => {
     organizationEmail, organizationPhone, website,
     address, location, description,
     areasOfProblems, preferredCommunication, verificationDocuments,
-  } = req.body;
+  } = req.body ?? {};
 
   if (!reporterType || String(reporterType).trim() === "") {
     throw new ApiError(400, "reporterType is required");
@@ -119,7 +119,7 @@ const updateReporterProfile = asyncHandler(async (req, res) => {
     organizationEmail, organizationPhone, website,
     address, location, description,
     areasOfProblems, preferredCommunication, verificationDocuments,
-  } = req.body;
+  } = req.body ?? {};
 
   const updatedFields = {};
 

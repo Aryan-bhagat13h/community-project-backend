@@ -50,6 +50,13 @@ const updateVerificationStatus = asyncHandler(async (req, res) => {
   }
 
   problem.verificationStatus = status;
+  if (status === "rejected") {
+    problem.isRejected = true;
+    problem.rejectedAt = problem.rejectedAt || new Date();
+    problem.rejectedBy = problem.rejectedBy || req.user._id;
+  } else {
+    problem.isRejected = false;
+  }
   await problem.save();
 
   await recordAuditLog({

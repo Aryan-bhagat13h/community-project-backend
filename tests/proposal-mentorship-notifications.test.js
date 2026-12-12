@@ -87,7 +87,7 @@ describe("Proposal, Mentorship & Notifications Workflows", () => {
       problemType: "infrastructure",
       preferredCommunication: "email",
       location: { type: "Point", coordinates: [77.2, 28.6] },
-      locationType: "locality",
+      locationType: "urban",
       isPopulationAffected: true,
       approxNoPeopleAffected: 300,
       hasAffectedGroups: false,

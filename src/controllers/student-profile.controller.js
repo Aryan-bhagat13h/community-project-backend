@@ -27,7 +27,7 @@ const createStudentProfile = asyncHandler(async (req, res) => {
     currentYear, currentSemester, graduationYear,
     skills, interests, researchInterests, preferredDomains,
     github, linkedin, portfolio,
-  } = req.body;
+  } = req.body ?? {};
 
   for (const [field, value] of Object.entries({ college, department, degree })) {
     if (!value || String(value).trim() === "") {
@@ -101,7 +101,7 @@ const updateStudentProfile = asyncHandler(async (req, res) => {
     currentYear, currentSemester, graduationYear,
     skills, interests, researchInterests, preferredDomains,
     github, linkedin, portfolio,
-  } = req.body;
+  } = req.body ?? {};
 
   const updatedFields = {};
 

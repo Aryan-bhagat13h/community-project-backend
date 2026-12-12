@@ -193,7 +193,7 @@ const teamIdsByInstitution = async (institution) => {
 };
 
 const projectIdsByText = async (rx) => {
-  const fields = existingFields(Project, ["title", "name"]);
+  const fields = existingFields(Project, ["projectName", "title", "name"]);
   if (!fields.length) return [];
   const docs = await Project.find({ $or: fields.map((f) => ({ [f]: rx })) })
     .select("_id")
@@ -298,7 +298,7 @@ const listPrototypes = async (req, res, { filter, includeRemoved, defaultSort, m
 
   const find = Prototype.find(filter)
     .select(`${LIST_SELECT} ${extraSelect}`)
-    .populate("project", "title name")
+    .populate("project", "projectName status")
     .populate("team", "name")
     .populate("submittedBy", "fullname username")
     .populate("reviewer", "fullname username")
@@ -471,8 +471,9 @@ const assignPrototypeReviewer = asyncHandler(async (req, res) => {
     throw new ApiError(409, "A reviewer was already assigned by an admin. Use the reassign endpoint to change it");
   }
 
-  const faculty = await loadVerifiedFaculty(req.body.reviewerId);
-  const note = cleanText(req.body.note, "Note", { max: 500 });
+  const body = req.body ?? {};
+  const faculty = await loadVerifiedFaculty(body.reviewerId);
+  const note = cleanText(body.note, "Note", { max: 500 });
   const now = new Date();
 
   const updated = await Prototype.findOneAndUpdate(
@@ -509,8 +510,9 @@ const reassignPrototypeReviewer = asyncHandler(async (req, res) => {
     throw new ApiError(409, "This prototype has no reviewer yet. Use the assign endpoint instead");
   }
 
-  const reason = cleanText(req.body.reason, "Reason", { min: 5, max: 500 });
-  const faculty = await loadVerifiedFaculty(req.body.reviewerId);
+  const body = req.body ?? {};
+  const reason = cleanText(body.reason, "Reason", { min: 5, max: 500 });
+  const faculty = await loadVerifiedFaculty(body.reviewerId);
 
   if (prototype.reviewer.equals(faculty._id)) {
     throw new ApiError(400, "This faculty member is already the reviewer");
@@ -546,11 +548,12 @@ const reassignPrototypeReviewer = asyncHandler(async (req, res) => {
 const flagPrototype = asyncHandler(async (req, res) => {
   const prototype = await loadPrototype(req);
 
-  const reason = String(req.body.reason || "").toLowerCase();
+  const body = req.body ?? {};
+  const reason = String(body.reason || "").toLowerCase();
   if (!FLAG_REASONS.includes(reason)) {
     throw new ApiError(400, `reason must be one of: ${FLAG_REASONS.join(", ")}`);
   }
-  const note = cleanText(req.body.note, "Note", { min: 10, max: 1000 });
+  const note = cleanText(body.note, "Note", { min: 10, max: 1000 });
 
   if (prototype.isFlagged) {
     throw new ApiError(409, "This prototype is already flagged");
@@ -575,7 +578,7 @@ const unflagPrototype = asyncHandler(async (req, res) => {
   if (!prototype.isFlagged) {
     throw new ApiError(409, "This prototype is not flagged");
   }
-  const note = cleanText(req.body.note, "Note", { min: 5, max: 1000 });
+  const note = cleanText((req.body ?? {}).note, "Note", { min: 5, max: 1000 });
   const previousFlag = prototype.flag ? prototype.flag.toObject() : null;
 
   const updated = await Prototype.findOneAndUpdate(
@@ -598,7 +601,7 @@ const removePrototype = asyncHandler(async (req, res) => {
   if (prototype.isRemoved) {
     throw new ApiError(409, "This prototype is already removed");
   }
-  const reason = cleanText(req.body.reason, "Reason", { min: 10, max: 1000 });
+  const reason = cleanText((req.body ?? {}).reason, "Reason", { min: 10, max: 1000 });
 
   const updated = await Prototype.findOneAndUpdate(
     { _id: prototype._id },
@@ -619,7 +622,7 @@ const restorePrototype = asyncHandler(async (req, res) => {
   if (!prototype.isRemoved) {
     throw new ApiError(409, "This prototype is not removed");
   }
-  const reason = cleanText(req.body.reason, "Reason", { min: 5, max: 1000 });
+  const reason = cleanText((req.body ?? {}).reason, "Reason", { min: 5, max: 1000 });
 
   // Permission policy
   const adminType = await getAdminType(req.user._id);

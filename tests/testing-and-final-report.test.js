@@ -88,7 +88,7 @@ describe("Testing & Validation + Team Final Report + Project Lifecycle", () => {
       problemType: "infrastructure",
       preferredCommunication: "email",
       location: { type: "Point", coordinates: [77.1, 28.7] },
-      locationType: "locality",
+      locationType: "urban",
       isPopulationAffected: true,
       approxNoPeopleAffected: 500,
       hasAffectedGroups: false,

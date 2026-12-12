@@ -18,9 +18,9 @@ const createTeam = asyncHandler(async (req, res) => {
     throw new ApiError(400, "Team name is required");
   }
 
-  const limit = Number(maxMembers) || 5;
-  if (limit < 2 || limit > 8) {
-    throw new ApiError(400, "maxMembers must be between 2 and 8");
+  const limit = maxMembers === undefined ? 5 : Number(maxMembers);
+  if (!Number.isInteger(limit) || limit < 2 || limit > 8) {
+    throw new ApiError(400, "maxMembers must be a whole number between 2 and 8");
   }
 
   const team = await Team.create({
@@ -58,7 +58,7 @@ const addMembers = asyncHandler(async (req, res) => {
     throw new ApiError(400, "userIds contains an invalid id");
   }
 
-  const team = await Team.findOne({ _id: teamId, teamMembers: req.user._id });
+  const team = await Team.findOne({ _id: teamId, leader: req.user._id });
   if (!team) {
     throw new ApiError(404, "Team not found");
   }
@@ -300,7 +300,10 @@ const getMyTeam = asyncHandler(async (req, res) => {
     throw new ApiError(401, "Unauthorized access");
   }
 
-  const teams = await Team.find({ teamMembers: req.user._id })
+  const teams = await Team.find({
+    $or: [{ teamMembers: req.user._id }, { leader: req.user._id }],
+  })
+    .populate("leader", "fullname username email role")
     .populate("teamMembers", "fullname username email role")
     .lean();
 

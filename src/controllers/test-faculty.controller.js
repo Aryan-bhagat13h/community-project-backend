@@ -139,7 +139,7 @@ const loadReportToReview = async (req) => {
 
 const saveTestDecision = async (req, res, decision, message) => {
   const report = await loadReportToReview(req);
-  const body = req.body;
+  const body = req.body ?? {};
 
   const feedback = String(body.feedback ?? "").trim();
   const round = (await TestReview.countDocuments({ testReport: report._id })) + 1;

@@ -401,7 +401,7 @@ describe('Community Project Backend API Integration Tests', () => {
         .field('category', 'water')
         .field('problemType', 'infrastructure')
         .field('preferredCommunication', 'email')
-        .field('locationType', 'locality')
+        .field("locationType", "urban")
         .field('isPopulationAffected', 'true')
         .field('approxNoPeopleAffected', '250')
         .field('hasAffectedGroups', 'true')
@@ -424,7 +424,7 @@ describe('Community Project Backend API Integration Tests', () => {
         .field('category', 'education')
         .field('problemType', 'educational')
         .field('preferredCommunication', 'email')
-        .field('locationType', 'village')
+        .field('locationType', 'rural')
         .field('isPopulationAffected', 'false')
         .field('hasAffectedGroups', 'false')
         .field('coordinates', JSON.stringify([77.2, 28.6]))
@@ -449,7 +449,7 @@ describe('Community Project Backend API Integration Tests', () => {
         .field('category', 'healthcare')
         .field('problemType', 'social')
         .field('preferredCommunication', 'email')
-        .field('locationType', 'city')
+        .field("locationType", "urban")
         .field('isPopulationAffected', 'false')
         .field('hasAffectedGroups', 'false')
         .field('coordinates', JSON.stringify([77.2, 28.6]))
@@ -536,7 +536,7 @@ describe('Community Project Backend API Integration Tests', () => {
         problemType: 'infrastructure',
         preferredCommunication: 'email',
         location: { type: 'Point', coordinates: [77.2, 28.6] },
-        locationType: 'locality',
+        locationType: "urban",
         isPopulationAffected: true,
         approxNoPeopleAffected: 100,
         hasAffectedGroups: false,
@@ -604,7 +604,7 @@ describe('Community Project Backend API Integration Tests', () => {
         problemType: 'health',
         preferredCommunication: 'email',
         location: { type: 'Point', coordinates: [77.2, 28.6] },
-        locationType: 'city',
+        locationType: "urban",
         isPopulationAffected: true,
         approxNoPeopleAffected: 50,
         hasAffectedGroups: false,

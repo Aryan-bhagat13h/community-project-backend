@@ -122,7 +122,7 @@ describe("Admin Platform, Analytics, Audit Logs & Permissions", () => {
       problemType: "infrastructure",
       preferredCommunication: "email",
       location: { type: "Point", coordinates: [77.2, 28.6] },
-      locationType: "locality",
+      locationType: "urban",
       isPopulationAffected: true,
       approxNoPeopleAffected: 150,
       hasAffectedGroups: false,

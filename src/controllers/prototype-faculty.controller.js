@@ -274,7 +274,7 @@ const getAssignedPrototypes = asyncHandler(async (req, res) => {
   const [prototypes, total] = await Promise.all([
     Prototype.find(filter)
       .select("title version type reviewStatus project team submittedBy submittedAt reviewedAt updatedAt")
-      .populate("project", "title name")
+      .populate("project", "projectName status")
       .populate("team", "name")
       .populate("submittedBy", "fullname username")
       .sort({ updatedAt: -1 })
@@ -313,7 +313,7 @@ const getPrototypeEvaluationQueue = asyncHandler(async (req, res) => {
   const [items, total] = await Promise.all([
     Prototype.find(filter)
       .select("title version type reviewStatus project team submittedAt statusHistory")
-      .populate("project", "title name")
+      .populate("project", "projectName status")
       .populate("team", "name")
       .sort({ submittedAt: 1 })
       .skip(skip)
@@ -377,10 +377,11 @@ const reviewPrototype = asyncHandler(async (req, res) => {
     throw new ApiError(409, `This prototype is already ${prototype.reviewStatus.replace(/_/g, " ")}`);
   }
 
-  const scores = parseScores(req.body.scores);
-  const strengths = req.body.strengths !== undefined ? toStringList(req.body.strengths) : undefined;
-  const weaknesses = req.body.weaknesses !== undefined ? toStringList(req.body.weaknesses) : undefined;
-  const summary = req.body.summary !== undefined ? cleanText(req.body.summary, "Summary") : undefined;
+  const body = req.body ?? {};
+  const scores = parseScores(body.scores);
+  const strengths = body.strengths !== undefined ? toStringList(body.strengths) : undefined;
+  const weaknesses = body.weaknesses !== undefined ? toStringList(body.weaknesses) : undefined;
+  const summary = body.summary !== undefined ? cleanText(body.summary, "Summary") : undefined;
 
   if (!scores && strengths === undefined && weaknesses === undefined && summary === undefined) {
     throw new ApiError(400, "Provide at least one of: scores, strengths, weaknesses, summary");
@@ -412,7 +413,7 @@ const reviewPrototype = asyncHandler(async (req, res) => {
 
 const approvePrototype = asyncHandler(async (req, res) => {
   const prototype = await loadAssignedPrototype(req);
-  const feedback = cleanText(req.body.feedback, "Feedback");
+  const feedback = cleanText((req.body ?? {}).feedback, "Feedback");
 
   const result = await recordDecision(prototype, req, "approved", feedback);
 
@@ -425,8 +426,9 @@ const approvePrototype = asyncHandler(async (req, res) => {
 const requestPrototypeChanges = asyncHandler(async (req, res) => {
   const prototype = await loadAssignedPrototype(req);
 
-  const feedback = cleanText(req.body.feedback, "Feedback", { min: 10 });
-  const requestedChanges = toStringList(req.body.requestedChanges);
+  const body = req.body ?? {};
+  const feedback = cleanText(body.feedback, "Feedback", { min: 10 });
+  const requestedChanges = toStringList(body.requestedChanges);
   if (requestedChanges.length > 10) {
     throw new ApiError(400, "At most 10 requested changes are allowed");
   }
@@ -449,7 +451,8 @@ const requestPrototypeChanges = asyncHandler(async (req, res) => {
 
 const rejectPrototype = asyncHandler(async (req, res) => {
   const prototype = await loadAssignedPrototype(req);
-  const reason = cleanText(req.body.reason ?? req.body.feedback, "Reason", { min: 10 });
+  const body = req.body ?? {};
+  const reason = cleanText(body.reason ?? body.feedback, "Reason", { min: 10 });
 
   const result = await recordDecision(prototype, req, "rejected", reason);
 
@@ -466,9 +469,10 @@ const addPrototypeReviewComments = asyncHandler(async (req, res) => {
     throw new ApiError(409, `Comments can only be added while a prototype is under review`);
   }
 
-  const text = cleanText(req.body.text, "Comment", { min: 1, max: 1000 });
-  const section = req.body.section ? cleanText(req.body.section, "Section", { max: 50 }) : undefined;
-  const visibleToTeam = req.body.visibleToTeam === undefined ? true : req.body.visibleToTeam === true || req.body.visibleToTeam === "true";
+  const body = req.body ?? {};
+  const text = cleanText(body.text, "Comment", { min: 1, max: 1000 });
+  const section = body.section ? cleanText(body.section, "Section", { max: 50 }) : undefined;
+  const visibleToTeam = body.visibleToTeam === undefined ? true : body.visibleToTeam === true || body.visibleToTeam === "true";
 
   await ensureUnderReview(prototype, req.user._id);
 

@@ -201,7 +201,7 @@ await fetch(`${BASE_URL}/final-reports/${finalReportId}/documents`, {
 | `GET` | `/test-reports/:testReportId` | `student` | — | `200` test report | `400`, `403`, `404` |
 | `PATCH` | `/test-reports/:testReportId` | `student` | Partial fields | `200` updated test report | `400`, `403`, `404`, `409` |
 | `DELETE` | `/test-reports/:testReportId` | `student` | — | `200` soft deleted | `400`, `403`, `404` |
-| `POST` | `/test-reports/:testReportId/evidence` | `student` | `FormData`: `files` (max 5) | `200` evidence list | `400`, `403`, `404` |
+| `POST` | `/test-reports/:testReportId/evidence` | `student` | `FormData`: `files` (max 5) | `201` evidence list | `400`, `403`, `404` |
 | `DELETE` | `/test-reports/:testReportId/evidence/:evidenceId` | `student` | — | `200` evidence list | `400`, `403`, `404` |
 | `POST` | `/test-reports/:testReportId/submit` | `student` | — | `200` submitted (project -> `testing`, notifies mentor) | `400`, `403`, `404`, `409` |
 | `POST` | `/test-reports/:testReportId/resubmit` | `student` | `{ note? }` | `200` resubmitted (notifies mentor) | `400`, `403`, `404`, `409` |

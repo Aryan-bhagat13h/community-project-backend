@@ -136,7 +136,7 @@ describe("SolveSphere End-to-End Lifecycle & Security Audit", () => {
       .field("problemType", "health")
       .field("preferredCommunication", "email")
       .field("coordinates", JSON.stringify([77.21, 28.61]))
-      .field("locationType", "locality")
+      .field("locationType", "urban")
       .field("isPopulationAffected", "true")
       .field("approxNoPeopleAffected", "450")
       .field("hasAffectedGroups", "false")
@@ -227,6 +227,9 @@ describe("SolveSphere End-to-End Lifecycle & Security Audit", () => {
         description: "ESP32 + turbidity probe + solar battery pack",
         type: "hardware",
         technologies: ["ESP32", "MQTT"],
+        completedFeatures: ["Real-time turbidity sensing"],
+        testingSummary: "Bench tested with 10 calibration solutions",
+        testingResults: "Accuracy within 2% NTU across all samples",
         demoUrl: "https://example.com/aquaguard-demo",
       });
     expect(protoRes.status).toBe(201);
@@ -252,9 +255,14 @@ describe("SolveSphere End-to-End Lifecycle & Security Audit", () => {
         description: "Tested across 20 borewell samples",
         testingMethod: "field_testing",
         testingSummary: "Measured NTU against lab reference",
-        totalTests: 20,
-        passedTests: 19,
-        failedTests: 1,
+        testCases: [
+          {
+            name: "Turbidity calibration",
+            expectedResult: "Within 2% NTU",
+            actualResult: "1.5% NTU variance",
+            status: "passed",
+          },
+        ],
       });
     expect(testRes.status).toBe(201);
     const testReportId = testRes.body.data._id;
@@ -263,9 +271,12 @@ describe("SolveSphere End-to-End Lifecycle & Security Audit", () => {
       .post(`/api/v1/test-reports/${testReportId}/evidence`)
       .set("Cookie", studentCookie)
       .attach("files", Buffer.from("pdf"), "results.pdf");
-    expect(evRes.status).toBe(200);
+    expect(evRes.status).toBe(201);
 
-    await request(app).post(`/api/v1/test-reports/${testReportId}/submit`).set("Cookie", studentCookie);
+    const testSubmitRes = await request(app)
+      .post(`/api/v1/test-reports/${testReportId}/submit`)
+      .set("Cookie", studentCookie);
+    expect(testSubmitRes.status).toBe(200);
     const testApproveRes = await request(app)
       .post(`/api/v1/faculty/test-reports/${testReportId}/approve`)
       .set("Cookie", facultyCookie)
