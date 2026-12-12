@@ -31,10 +31,20 @@ const generateAccessAndRefreshToken = async (userId) => {
 };
 
 const registerUser = asyncHandler(async (req, res) => {
-  const { fullname, email, password, username } = req.body ?? {};
+  const { fullname, email, password, username, role } = req.body ?? {};
 
   if ([fullname, email, password, username].some((f) => !f || String(f).trim() === "")) {
     throw new ApiError(400, "All fields (fullname, email, password, username) are required");
+  }
+
+  const allowedSignupRoles = ["student", "faculty", "reporter"];
+  const normalizedRole =
+    role === undefined || String(role).trim() === ""
+      ? "student"
+      : String(role).trim().toLowerCase();
+
+  if (!allowedSignupRoles.includes(normalizedRole)) {
+    throw new ApiError(400, `Role must be one of: ${allowedSignupRoles.join(", ")}`);
   }
 
   const existedUser = await User.findOne({
@@ -50,6 +60,7 @@ const registerUser = asyncHandler(async (req, res) => {
     email: email.toLowerCase(),
     password,
     username: username.toLowerCase(),
+    role: normalizedRole,
   });
 
   const createdUser = await User.findById(user._id);

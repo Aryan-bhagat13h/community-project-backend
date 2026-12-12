@@ -372,4 +372,66 @@ const trackProblem = asyncHandler(async (req, res) => {
       )
     );
 });
-export { registerProblem, trackProblem, deleteProblem, updateProblem };
+const getMyReportedProblems = asyncHandler(async (req, res) => {
+  if (!req.user?._id) {
+    throw new ApiError(401, "Unauthorised access");
+  }
+
+  const page = Math.max(parseInt(req.query.page, 10) || 1, 1);
+  const limit = Math.min(Math.max(parseInt(req.query.limit, 10) || 20, 1), 100);
+  const skip = (page - 1) * limit;
+
+  const filter = { reportedBy: req.user._id, isDeleted: false };
+
+  if (req.query.verificationStatus) {
+    const vs = String(req.query.verificationStatus).trim();
+    if (vs) filter.verificationStatus = vs;
+  }
+
+  if (req.query.category) {
+    const cat = String(req.query.category).trim();
+    if (cat) filter.category = cat;
+  }
+
+  if (req.query.search) {
+    const q = String(req.query.search).trim();
+    if (q) {
+      const pattern = new RegExp(q.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "i");
+      filter.$or = [{ title: pattern }, { description: pattern }];
+    }
+  }
+
+  const [problems, total] = await Promise.all([
+    Problem.find(filter)
+      .select(
+        "title description category subCategory problemType locationType severity urgency verificationStatus isRejected rejectionReason isAdopted adoptedAt problemPhoto createdAt updatedAt"
+      )
+      .sort({ createdAt: -1, _id: -1 })
+      .skip(skip)
+      .limit(limit)
+      .lean(),
+    Problem.countDocuments(filter),
+  ]);
+
+  const totalPages = Math.ceil(total / limit);
+
+  return res.status(200).json(
+    new ApiResponse(
+      200,
+      {
+        problems,
+        pagination: {
+          total,
+          page,
+          limit,
+          totalPages,
+          hasNextPage: page < totalPages,
+          hasPrevPage: page > 1,
+        },
+      },
+      "Reported problems fetched successfully"
+    )
+  );
+});
+
+export { registerProblem, trackProblem, deleteProblem, updateProblem, getMyReportedProblems };

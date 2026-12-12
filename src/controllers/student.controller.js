@@ -7,6 +7,7 @@ import { SavedProblem } from '../models/saved-problem.models.js';
 import { Project } from "../models/project.models.js";
 import {Team} from '../models/team-models.js';
 import { FacultyProfile } from "../models/faculty-profile.models.js";
+import { StudentProfile } from "../models/student-profile.models.js";
 import { Profile } from "../models/profile.models.js";
 import { User } from "../models/user.models.js";
 import { ROLE_PROFILE_MODEL } from "../models/role-profile.models.js";
@@ -617,7 +618,14 @@ const findMentor = asyncHandler(async (req, res) => {
   }));
   const regexes = matchers.map((m) => m.regex);
 
-  const facultyFilter = { verificationStatus: "verified" };
+  const userTeamIds = await Team.distinct("_id", {
+    $or: [{ leader: req.user._id }, { teamMembers: req.user._id }],
+  });
+
+  const facultyFilter = {
+    verificationStatus: "verified",
+    $nor: [{ isRequested: true, requestedBy: { $in: userTeamIds } }],
+  };
 
   if (String(req.query.availableOnly) === "true") {
     facultyFilter.isRequested = { $ne: true };
@@ -1171,4 +1179,267 @@ const shareProjectProgress = asyncHandler(async (req, res) => {
     .json(new ApiResponse(201, update, "Progress shared successfully"));
 });
 
-export {browseProblems, savedProblem, unsaveProblem, getSavedProblems, adoptProblem, abandonProblem, createProject, getMyProjects, getProject, updateProject, deleteProject, findMentor, sendMentorRequest, cancelMentorshipRequest, removeTeamMentor, getTeamMentor, viewFacultyProfile, shareProjectProgress};
+const findStudents = asyncHandler(async (req, res) => {
+  if (!req.user?._id) {
+    throw new ApiError(401, "Unauthorised access");
+  }
+
+  const page = Math.max(parseInt(req.query.page, 10) || 1, 1);
+  const limit = Math.min(Math.max(parseInt(req.query.limit, 10) || 12, 1), 50);
+  const escapeRegex = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const asString = (v) => (typeof v === "string" && v.trim() ? v.trim() : undefined);
+
+  const search = asString(req.query.search);
+  const department = asString(req.query.department);
+  const college = asString(req.query.college);
+  const skillsParam = asString(req.query.skills);
+
+  const studentProfileFilter = {};
+  if (department) {
+    studentProfileFilter.department = new RegExp(escapeRegex(department), "i");
+  }
+  if (college) {
+    studentProfileFilter.college = new RegExp(escapeRegex(college), "i");
+  }
+  if (skillsParam) {
+    const skillRegexes = skillsParam
+      .split(",")
+      .map((s) => s.trim())
+      .filter(Boolean)
+      .map((s) => new RegExp(escapeRegex(s), "i"));
+    if (skillRegexes.length > 0) {
+      studentProfileFilter["skills.name"] = { $in: skillRegexes };
+    }
+  }
+
+  const hasProfileFilters = Object.keys(studentProfileFilter).length > 0;
+  let constrainedUserIds = null;
+
+  if (hasProfileFilters || search) {
+    const spQuery = { ...studentProfileFilter };
+    if (search) {
+      const pattern = new RegExp(escapeRegex(search), "i");
+      spQuery.$or = [
+        { college: pattern },
+        { department: pattern },
+        { degree: pattern },
+        { "skills.name": pattern },
+        { interests: pattern },
+        { preferredDomains: pattern },
+      ];
+    }
+
+    const matchedStudentProfiles = await StudentProfile.find(spQuery).select("_id").lean();
+    const matchedSpIds = matchedStudentProfiles.map((sp) => sp._id);
+
+    const profileUserIds = matchedSpIds.length
+      ? await Profile.distinct("user", {
+          $or: [
+            { roleProfile: { $in: matchedSpIds }, roleProfileModel: ROLE_PROFILE_MODEL.student },
+            { student_profile: { $in: matchedSpIds } },
+          ],
+        })
+      : [];
+
+    if (hasProfileFilters && !search) {
+      constrainedUserIds = profileUserIds;
+    } else if (search) {
+      const pattern = new RegExp(escapeRegex(search), "i");
+      const userFilter = {
+        _id: { $ne: req.user._id },
+        role: "student",
+        isActive: { $ne: false },
+        $or: [
+          { fullname: pattern },
+          { username: pattern },
+          { email: pattern },
+          ...(profileUserIds.length > 0 ? [{ _id: { $in: profileUserIds } }] : []),
+        ],
+      };
+      const matchedUsers = await User.find(userFilter).select("_id").lean();
+      if (hasProfileFilters) {
+        const spSet = new Set(profileUserIds.map(String));
+        constrainedUserIds = matchedUsers
+          .map((u) => u._id)
+          .filter((id) => spSet.has(String(id)));
+      } else {
+        constrainedUserIds = matchedUsers.map((u) => u._id);
+      }
+    }
+  }
+
+  const userQuery = {
+    _id: constrainedUserIds ? { $in: constrainedUserIds, $ne: req.user._id } : { $ne: req.user._id },
+    role: "student",
+    isActive: { $ne: false },
+  };
+
+  const [users, total] = await Promise.all([
+    User.find(userQuery)
+      .select("fullname username email createdAt")
+      .sort({ createdAt: -1 })
+      .skip((page - 1) * limit)
+      .limit(limit)
+      .lean(),
+    User.countDocuments(userQuery),
+  ]);
+
+  const userIds = users.map((u) => u._id);
+
+  const [profiles, teams] = await Promise.all([
+    Profile.find({ user: { $in: userIds } })
+      .select("user profilePhoto bio name roleProfile roleProfileModel student_profile")
+      .lean(),
+    Team.find({
+      $or: [{ leader: { $in: userIds } }, { teamMembers: { $in: userIds } }],
+    })
+      .select("name description maxMembers leader teamMembers")
+      .lean(),
+  ]);
+
+  const spIds = profiles
+    .map((p) =>
+      p.roleProfileModel === ROLE_PROFILE_MODEL.student
+        ? p.roleProfile || p.student_profile
+        : p.student_profile
+    )
+    .filter(Boolean);
+
+  const studentProfiles = spIds.length
+    ? await StudentProfile.find({ _id: { $in: spIds } })
+        .select("studentId college department degree currentYear currentSemester graduationYear skills interests preferredDomains github linkedin portfolio")
+        .lean()
+    : [];
+
+  const spMap = new Map(studentProfiles.map((sp) => [String(sp._id), sp]));
+  const profileMap = new Map(profiles.map((p) => [String(p.user), p]));
+
+  const teamsByUser = new Map();
+  for (const t of teams) {
+    const memberIds = new Set([String(t.leader), ...(t.teamMembers || []).map(String)]);
+    const summary = {
+      _id: t._id,
+      name: t.name,
+      description: t.description || "",
+      maxMembers: t.maxMembers,
+      memberCount: (t.teamMembers || []).length,
+      leader: t.leader,
+    };
+    for (const uid of memberIds) {
+      if (!teamsByUser.has(uid)) teamsByUser.set(uid, []);
+      teamsByUser.get(uid).push({
+        ...summary,
+        isLeader: String(t.leader) === uid,
+      });
+    }
+  }
+
+  const students = users.map((u) => {
+    const bp = profileMap.get(String(u._id));
+    const spId =
+      bp?.roleProfileModel === ROLE_PROFILE_MODEL.student
+        ? bp?.roleProfile || bp?.student_profile
+        : bp?.student_profile;
+    const sp = spId ? spMap.get(String(spId)) || null : null;
+    return {
+      _id: u._id,
+      fullname: u.fullname,
+      username: u.username,
+      email: u.email,
+      profilePhoto: bp?.profilePhoto ?? null,
+      bio: bp?.bio ?? null,
+      studentProfile: sp,
+      teams: teamsByUser.get(String(u._id)) || [],
+    };
+  });
+
+  const totalPages = Math.ceil(total / limit);
+
+  return res.status(200).json(
+    new ApiResponse(
+      200,
+      {
+        students,
+        pagination: {
+          total,
+          page,
+          limit,
+          totalPages,
+          hasNextPage: page < totalPages,
+          hasPrevPage: page > 1,
+        },
+      },
+      "Students fetched successfully"
+    )
+  );
+});
+
+const viewStudentProfile = asyncHandler(async (req, res) => {
+  if (!req.user?._id) {
+    throw new ApiError(401, "Unauthorised access");
+  }
+
+  const { studentUserId } = req.params;
+  if (!mongoose.Types.ObjectId.isValid(studentUserId)) {
+    throw new ApiError(400, "Invalid student id");
+  }
+
+  const user = await User.findOne({
+    _id: studentUserId,
+    role: "student",
+    isActive: { $ne: false },
+  })
+    .select("fullname username email role createdAt")
+    .lean();
+
+  if (!user) {
+    throw new ApiError(404, "Student not found");
+  }
+
+  const [baseProfile, teams] = await Promise.all([
+    Profile.findOne({ user: user._id })
+      .select("name profilePhoto bio roleProfile roleProfileModel student_profile")
+      .lean(),
+    Team.find({
+      $or: [{ leader: user._id }, { teamMembers: user._id }],
+    })
+      .select("name description maxMembers leader teamMembers")
+      .lean(),
+  ]);
+
+  const spId =
+    baseProfile?.roleProfileModel === ROLE_PROFILE_MODEL.student
+      ? baseProfile?.roleProfile || baseProfile?.student_profile
+      : baseProfile?.student_profile;
+
+  const studentProfile = spId ? await StudentProfile.findById(spId).lean() : null;
+
+  const formattedTeams = teams.map((t) => ({
+    _id: t._id,
+    name: t.name,
+    description: t.description || "",
+    maxMembers: t.maxMembers,
+    memberCount: (t.teamMembers || []).length,
+    isLeader: String(t.leader) === String(user._id),
+  }));
+
+  return res.status(200).json(
+    new ApiResponse(
+      200,
+      {
+        _id: user._id,
+        fullname: user.fullname,
+        username: user.username,
+        email: user.email,
+        createdAt: user.createdAt,
+        profilePhoto: baseProfile?.profilePhoto ?? null,
+        bio: baseProfile?.bio ?? null,
+        studentProfile,
+        teams: formattedTeams,
+      },
+      "Student profile fetched successfully"
+    )
+  );
+});
+
+export {browseProblems, savedProblem, unsaveProblem, getSavedProblems, adoptProblem, abandonProblem, createProject, getMyProjects, getProject, updateProject, deleteProject, findMentor, sendMentorRequest, cancelMentorshipRequest, removeTeamMentor, getTeamMentor, viewFacultyProfile, shareProjectProgress, findStudents, viewStudentProfile};

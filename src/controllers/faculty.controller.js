@@ -511,7 +511,7 @@ const getMentoredProposals = asyncHandler(async (req, res) => {
       .json(new ApiResponse(200, [], "You are not mentoring any team yet"));
   }
 
-  const filter = { team: faculty.requestedBy };
+  const filter = { team: faculty.requestedBy, status: { $ne: "draft" } };
   if (req.query.status) {
     const status = String(req.query.status);
     const validStatuses = ["draft", "submitted", "under_review", "needs_revision", "approved", "rejected"];

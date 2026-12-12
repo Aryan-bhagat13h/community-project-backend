@@ -7,7 +7,7 @@ import {
   adoptProblem, abandonProblem,
   createProject, getMyProjects, getProject, updateProject, deleteProject,
   findMentor, sendMentorRequest, cancelMentorshipRequest, removeTeamMentor, getTeamMentor,
-  viewFacultyProfile, shareProjectProgress
+  viewFacultyProfile, shareProjectProgress, findStudents, viewStudentProfile
 } from '../controllers/student.controller.js';
 import { verifyJwt } from '../middlewares/auth.middlerware.js';
 import { restrictedToStudent } from "../middlewares/role.middleware.js";
@@ -18,6 +18,10 @@ router.use(verifyJwt, restrictedToStudent);
 // Student Profile
 router.post("/", createStudentProfile);
 router.patch("/me", updateStudentProfile);
+
+// Student Directory & Team Discovery
+router.get("/directory", findStudents);
+router.get("/directory/:studentUserId", viewStudentProfile);
 
 // Student Problem Browsing & Saving
 router.get("/problems", browseProblems);

@@ -5,7 +5,11 @@ import { Profile } from '../models/profile.models.js';
 import { FacultyProfile } from '../models/faculty-profile.models.js'; 
 import { ROLE_PROFILE_MODEL } from '../models/role-profile.models.js';
 
-const optionalString = (v) => (v === undefined ? undefined : String(v).trim());
+const optionalString = (v) => {
+  if (v === undefined || v === null) return undefined;
+  const s = String(v).trim();
+  return s === "" ? undefined : s;
+};
 
 const optionalNumber = (v, field) => {
   if (v === undefined || v === "") return undefined;

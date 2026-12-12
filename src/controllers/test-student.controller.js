@@ -72,6 +72,7 @@ const createTestReport = asyncHandler(async (req, res) => {
 
   const hasOpenReport = await TestReport.exists({
     prototypeId: prototype._id,
+    isDeleted: { $ne: true },
     reviewStatus: { $in: OPEN_STATUSES },
   });
   if (hasOpenReport) {
