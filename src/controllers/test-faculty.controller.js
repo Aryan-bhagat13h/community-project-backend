@@ -18,7 +18,6 @@ const getMentoredTeamIds = async (userId) => {
 
   const faculty = await FacultyProfile.findOne({
     _id: profile.roleProfile,
-    verificationStatus: "verified",
     isRequested: true,
     isRequestAccepted: true,
   }).select("requestedBy");
@@ -51,7 +50,7 @@ const getAssignedTestReports = asyncHandler(async(req,res) => {
 
   const reports = await TestReport.find(filter)
     .select(
-      "title reviewStatus prototypeId project team submittedBy totalTests passedTests failedTests blockedTests submittedAt reviewedAt updatedAt"
+      "title testingSummary reviewStatus prototypeId project team submittedBy totalTests passedTests failedTests blockedTests submittedAt reviewedAt updatedAt"
     )
     .populate("prototypeId", "title version")
     .populate("project", "projectName status")

@@ -623,7 +623,7 @@ const findMentor = asyncHandler(async (req, res) => {
   });
 
   const facultyFilter = {
-    verificationStatus: "verified",
+    verificationStatus: { $ne: "rejected" },
     $nor: [{ isRequested: true, requestedBy: { $in: userTeamIds } }],
   };
 
@@ -711,7 +711,7 @@ const findMentor = asyncHandler(async (req, res) => {
 
   const candidates = await FacultyProfile.find(facultyFilter)
     .select(
-      "institution department designation qualifications expertise researchInterests subjects mentorshipAreas experience availability linkedin profileUrl isRequested"
+      "institution department designation qualifications expertise researchInterests subjects mentorshipAreas experience availability linkedin profileUrl isRequested verificationStatus"
     )
     .sort({ isRequested: 1, experience: -1 })
     .limit(200)
@@ -834,7 +834,7 @@ const sendMentorRequest = asyncHandler(async (req, res) => {
   const faculty = await FacultyProfile.findOneAndUpdate(
     {
       _id: facultyId,
-      verificationStatus: "verified",
+      verificationStatus: { $ne: "rejected" },
       isRequested: { $ne: true },
     },
     {
@@ -848,7 +848,7 @@ const sendMentorRequest = asyncHandler(async (req, res) => {
   ).select("institution department designation isRequested requestedBy");
 
   if (!faculty) {
-    const exists = await FacultyProfile.exists({ _id: facultyId, verificationStatus: "verified" });
+    const exists = await FacultyProfile.exists({ _id: facultyId, verificationStatus: { $ne: "rejected" } });
     if (exists) {
       throw new ApiError(409, "This mentor already has a request");
     }
@@ -1048,10 +1048,10 @@ const viewFacultyProfile = asyncHandler(async (req, res) => {
 
   const faculty = await FacultyProfile.findOne({
     _id: facultyId,
-    verificationStatus: "verified",
+    verificationStatus: { $ne: "rejected" },
   })
     .select(
-      "institution department designation qualifications expertise researchInterests subjects mentorshipAreas experience availability linkedin profileUrl isRequested"
+      "institution department designation qualifications expertise researchInterests subjects mentorshipAreas experience availability linkedin profileUrl isRequested verificationStatus"
     )
     .lean();
 

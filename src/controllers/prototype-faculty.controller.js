@@ -100,7 +100,6 @@ const getMentoredTeamIds = async (userId) => {
 
   const faculty = await FacultyProfile.findOne({
     _id: profile.roleProfile,
-    verificationStatus: "verified",
     isRequested: true,
     isRequestAccepted: true,
   }).select("requestedBy");
