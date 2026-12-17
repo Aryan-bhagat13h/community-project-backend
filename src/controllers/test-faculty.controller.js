@@ -7,23 +7,10 @@ import { asyncHandler } from "../utils/async-handler.js";
 import { Profile } from "../models/profile.models.js";
 import { ApiResponse } from "../utils/api-response.js";
 import { updateProjectLifecycle } from "../utils/project-lifecycle.js";
+import { getMentoredTeamIdsForUser } from "../utils/mentorship.service.js";
 import { notifyUsers, getTeamRecipientIds } from "../utils/notification.service.js";
 
-const getMentoredTeamIds = async (userId) => {
-  const profile = await Profile.findOne({
-    user: userId,
-    roleProfileModel: "FacultyProfile",
-  }).select("roleProfile");
-  if (!profile?.roleProfile) return [];
-
-  const faculty = await FacultyProfile.findOne({
-    _id: profile.roleProfile,
-    isRequested: true,
-    isRequestAccepted: true,
-  }).select("requestedBy");
-
-  return faculty?.requestedBy ? [faculty.requestedBy] : [];
-};
+const getMentoredTeamIds = (userId) => getMentoredTeamIdsForUser(userId);
 
 const getAssignedTestReports = asyncHandler(async(req,res) => {
 

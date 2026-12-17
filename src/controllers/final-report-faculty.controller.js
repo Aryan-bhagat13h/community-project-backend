@@ -7,6 +7,7 @@ import { FacultyProfile } from "../models/faculty-profile.models.js";
 import { FinalReport } from "../models/final-report.models.js";
 import { FinalReportEvaluation } from "../models/final-report-evaluation.models.js";
 import { updateProjectLifecycle } from "../utils/project-lifecycle.js";
+import { getMentoredTeamIdsForUser } from "../utils/mentorship.service.js";
 import { notifyUsers, getTeamRecipientIds } from "../utils/notification.service.js";
 
 const MENTOR_VISIBLE = ["submitted", "under_review", "changes_requested", "approved", "rejected"];
@@ -15,21 +16,7 @@ const REVIEWABLE = ["submitted", "under_review"];
 const cleanList = (v) =>
   Array.isArray(v) ? v.map((i) => String(i).trim()).filter(Boolean) : [];
 
-const getMentoredTeamIds = async (userId) => {
-  const profile = await Profile.findOne({
-    user: userId,
-    roleProfileModel: "FacultyProfile",
-  }).select("roleProfile");
-  if (!profile?.roleProfile) return [];
-
-  const faculty = await FacultyProfile.findOne({
-    _id: profile.roleProfile,
-    isRequested: true,
-    isRequestAccepted: true,
-  }).select("requestedBy");
-
-  return faculty?.requestedBy ? [faculty.requestedBy] : [];
-};
+const getMentoredTeamIds = (userId) => getMentoredTeamIdsForUser(userId);
 
 const loadReportToEvaluate = async (req) => {
   if (!req.user?._id) {

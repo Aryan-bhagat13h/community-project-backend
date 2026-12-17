@@ -2,6 +2,9 @@ import mongoose from "mongoose";
 import { asyncHandler } from '../utils/async-handler.js';
 import { Team } from '../models/team-models.js';
 import { User } from '../models/user.models.js';
+import { Profile } from '../models/profile.models.js';
+import { StudentProfile } from '../models/student-profile.models.js';
+import { ROLE_PROFILE_MODEL } from '../models/role-profile.models.js';
 import { JoinRequest } from '../models/join-request.model.js';
 import { ApiError } from '../utils/api-error.js';
 import { ApiResponse } from '../utils/api-response.js';
@@ -307,13 +310,58 @@ const getMyTeam = asyncHandler(async (req, res) => {
     .populate("teamMembers", "fullname username email role")
     .lean();
 
+  const memberIds = [
+    ...new Set(
+      teams.flatMap((t) => (t.teamMembers || []).map((m) => m?._id).filter(Boolean).map(String))
+    ),
+  ];
+
+  const profiles = memberIds.length
+    ? await Profile.find({ user: { $in: memberIds } })
+        .select("user profilePhoto bio roleProfile roleProfileModel student_profile")
+        .lean()
+    : [];
+
+  const spIds = profiles
+    .map((p) =>
+      p.roleProfileModel === ROLE_PROFILE_MODEL.student
+        ? p.roleProfile || p.student_profile
+        : p.student_profile
+    )
+    .filter(Boolean);
+
+  const studentProfiles = spIds.length
+    ? await StudentProfile.find({ _id: { $in: spIds } }).select("skills interests").lean()
+    : [];
+
+  const spMap = new Map(studentProfiles.map((sp) => [String(sp._id), sp]));
+  const profileMap = new Map(profiles.map((p) => [String(p.user), p]));
+
+  const enrichedTeams = teams.map((t) => ({
+    ...t,
+    teamMembers: (t.teamMembers || []).map((m) => {
+      const bp = profileMap.get(String(m._id));
+      const spId =
+        bp?.roleProfileModel === ROLE_PROFILE_MODEL.student
+          ? bp?.roleProfile || bp?.student_profile
+          : bp?.student_profile;
+      const sp = spId ? spMap.get(String(spId)) : null;
+      return {
+        ...m,
+        profilePhoto: bp?.profilePhoto ?? null,
+        bio: bp?.bio ?? null,
+        skills: Array.isArray(sp?.skills) ? sp.skills : [],
+      };
+    }),
+  }));
+
   return res
     .status(200)
     .json(
       new ApiResponse(
         200,
-        teams,
-        teams.length ? "Teams fetched successfully" : "You are not part of any team yet"
+        enrichedTeams,
+        enrichedTeams.length ? "Teams fetched successfully" : "You are not part of any team yet"
       )
     );
 });

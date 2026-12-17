@@ -2,6 +2,7 @@ import mongoose from "mongoose";
 import { asyncHandler } from "../utils/async-handler.js";
 import { Profile } from '../models/profile.models.js';
 import { FacultyProfile } from "../models/faculty-profile.models.js";
+import { MentorshipRequest } from "../models/mentorship-request.models.js";
 import { Project } from "../models/project.models.js";
 import { ApiError } from "../utils/api-error.js";
 import { ApiResponse } from "../utils/api-response.js";
@@ -9,7 +10,19 @@ import { Proposal, PROPOSAL_SECTIONS } from "../models/proposal.models.js";
 import { ROLE_PROFILE_MODEL } from "../models/role-profile.models.js";
 import { ProgressUpdate } from "../models/progress-update.models.js";
 import { updateProjectLifecycle } from "../utils/project-lifecycle.js";
+import {
+  getActiveMentorshipTeamIdsForFaculty,
+  getFacultyMaxTeams,
+} from "../utils/mentorship.service.js";
 import { notifyUsers, getTeamRecipientIds } from "../utils/notification.service.js";
+
+const getFacultyProfileOrThrow = async (userId, forbiddenMessage) => {
+  const profile = await Profile.findOne({ user: userId }).select("roleProfile roleProfileModel");
+  if (!profile?.roleProfile || profile.roleProfileModel !== ROLE_PROFILE_MODEL.faculty) {
+    throw new ApiError(403, forbiddenMessage);
+  }
+  return profile.roleProfile;
+};
 
 
 const getMentorshipRequests = asyncHandler(async (req, res) => {
@@ -19,46 +32,102 @@ const getMentorshipRequests = asyncHandler(async (req, res) => {
 
   const profile = await Profile.findOne({ user: req.user._id }).select("roleProfile roleProfileModel");
   if (!profile?.roleProfile || profile.roleProfileModel !== ROLE_PROFILE_MODEL.faculty) {
-    throw new ApiError(403, "Only faculty can view mentorship requests");
+    return res
+      .status(200)
+      .json(new ApiResponse(200, { requests: [], maxTeams: 5 }, "Complete your faculty profile to receive mentorship requests"));
   }
+  const facultyProfileId = profile.roleProfile;
 
-  const faculty = await FacultyProfile.findById(profile.roleProfile)
-    .select("isRequested requestedBy isRequestAccepted updatedAt")
-    .populate({
-      path: "requestedBy",
-      select: "name description maxMembers leader teamMembers",
-      populate: [
-        { path: "leader", select: "username fullname" },
-        { path: "teamMembers", select: "username fullname" },
-      ],
+  const [faculty, reqDocs] = await Promise.all([
+    FacultyProfile.findById(facultyProfileId)
+      .select("isRequested requestedBy isRequestAccepted maxTeams updatedAt")
+      .populate({
+        path: "requestedBy",
+        select: "name description maxMembers leader teamMembers",
+        populate: [
+          { path: "leader", select: "username fullname" },
+          { path: "teamMembers", select: "username fullname" },
+        ],
+      })
+      .lean(),
+    MentorshipRequest.find({
+      faculty: facultyProfileId,
+      status: { $in: ["pending", "accepted"] },
     })
-    .lean();
+      .populate({
+        path: "team",
+        select: "name description maxMembers leader teamMembers",
+        populate: [
+          { path: "leader", select: "username fullname" },
+          { path: "teamMembers", select: "username fullname" },
+        ],
+      })
+      .sort({ createdAt: -1 })
+      .lean(),
+  ]);
 
   if (!faculty) {
     throw new ApiError(404, "Faculty profile not found");
   }
 
-  if (!faculty.isRequested || !faculty.requestedBy) {
-    return res
-      .status(200)
-      .json(new ApiResponse(200, { requests: [] }, "No mentorship requests"));
+  const teamIds = new Set();
+  const requests = [];
+
+  for (const r of reqDocs) {
+    if (!r.team) continue;
+    teamIds.add(String(r.team._id));
+    requests.push({
+      _id: r._id,
+      status: r.status,
+      message: r.message || null,
+      team: r.team,
+      updatedAt: r.respondedAt || r.updatedAt || r.createdAt,
+    });
   }
 
-  const projects = await Project.find({ team: faculty.requestedBy._id })
-    .select("projectName projectDescription technologies estimatedDuration problem")
+  if (faculty.isRequested && faculty.requestedBy && !teamIds.has(String(faculty.requestedBy._id))) {
+    teamIds.add(String(faculty.requestedBy._id));
+    requests.push({
+      _id: null,
+      isLegacy: true,
+      status: faculty.isRequestAccepted ? "accepted" : "pending",
+      team: faculty.requestedBy,
+      updatedAt: faculty.updatedAt,
+    });
+  }
+
+  if (requests.length === 0) {
+    return res
+      .status(200)
+      .json(new ApiResponse(200, { requests: [], maxTeams: getFacultyMaxTeams(faculty) }, "No mentorship requests"));
+  }
+
+  const allProjects = await Project.find({ team: { $in: [...teamIds] } })
+    .select("projectName projectDescription status technologies estimatedDuration problem team")
     .populate("problem", "title category severity urgency")
     .lean();
 
-  const request = {
-    status: faculty.isRequestAccepted ? "accepted" : "pending",
-    team: faculty.requestedBy,
-    projects,
-    updatedAt: faculty.updatedAt,
-  };
+  const projectsByTeam = new Map();
+  for (const p of allProjects) {
+    const tid = String(p.team);
+    if (!projectsByTeam.has(tid)) projectsByTeam.set(tid, []);
+    projectsByTeam.get(tid).push(p);
+  }
+
+  const enriched = requests.map((r) => ({
+    ...r,
+    projects: projectsByTeam.get(String(r.team._id)) || [],
+  }));
 
   return res
     .status(200)
-    .json(new ApiResponse(200, { requests: [request] }, "Mentorship requests fetched successfully"));
+    .json(
+      new ApiResponse(
+        200,
+        { requests: enriched, maxTeams: getFacultyMaxTeams(faculty) },
+        "Mentorship requests fetched successfully"
+      )
+    );
 });
 
 const acceptMentorshipRequest = asyncHandler(async (req, res) => {
@@ -66,26 +135,72 @@ const acceptMentorshipRequest = asyncHandler(async (req, res) => {
     throw new ApiError(401, "Unauthorised access");
   }
 
-  const profile = await Profile.findOne({ user: req.user._id }).select("roleProfile roleProfileModel");
-  if (!profile?.roleProfile || profile.roleProfileModel !== ROLE_PROFILE_MODEL.faculty) {
-    throw new ApiError(403, "Only faculty can accept mentorship requests");
+  const facultyProfileId = await getFacultyProfileOrThrow(
+    req.user._id,
+    "Only faculty can accept mentorship requests"
+  );
+
+  const faculty = await FacultyProfile.findById(facultyProfileId)
+    .select("maxTeams isRequested requestedBy isRequestAccepted")
+    .populate("requestedBy", "name");
+  if (!faculty) {
+    throw new ApiError(404, "Faculty profile not found");
   }
 
-  const faculty = await FacultyProfile.findOneAndUpdate(
-    {
-      _id: profile.roleProfile,
-      isRequested: true,
-      isRequestAccepted: { $ne: true },
-    },
-    { $set: { isRequestAccepted: true } },
-    { new: true }
-  )
-    .select("isRequested requestedBy isRequestAccepted")
-    .populate("requestedBy", "name");
+  const maxTeams = getFacultyMaxTeams(faculty);
+  const activeTeamIds = await getActiveMentorshipTeamIdsForFaculty(facultyProfileId);
+  if (activeTeamIds.length >= maxTeams) {
+    throw new ApiError(
+      409,
+      `You have reached your mentorship capacity (${activeTeamIds.length}/${maxTeams} teams)`
+    );
+  }
 
-  if (!faculty) {
+  const { requestId, teamId } = req.body ?? {};
+  const query = { faculty: facultyProfileId, status: "pending" };
+  if (requestId && mongoose.isValidObjectId(requestId)) query._id = requestId;
+  if (teamId && mongoose.isValidObjectId(teamId)) query.team = teamId;
+
+  const acceptedDoc = await MentorshipRequest.findOneAndUpdate(
+    query,
+    { $set: { status: "accepted", respondedAt: new Date() } },
+    { new: true }
+  ).populate("team", "name");
+
+  if (acceptedDoc) {
+    const teamRecipients = await getTeamRecipientIds(acceptedDoc.team?._id);
+    if (teamRecipients.length > 0) {
+      await notifyUsers({
+        recipientIds: teamRecipients,
+        senderId: req.user._id,
+        type: "mentorship_accepted",
+        title: "Mentorship Request Accepted",
+        message: `${req.user.fullname || "Faculty"} accepted your mentorship request for team "${acceptedDoc.team?.name}".`,
+        relatedModel: "Team",
+        relatedId: acceptedDoc.team?._id,
+        sendEmail: true,
+        emailSubject: `Mentorship Request Accepted for ${acceptedDoc.team?.name}`,
+      });
+    }
+
+    return res
+      .status(200)
+      .json(new ApiResponse(200, acceptedDoc, "Mentorship request accepted successfully"));
+  }
+
+  // Legacy fallback
+  const legacyMatch =
+    faculty.isRequested &&
+    !faculty.isRequestAccepted &&
+    faculty.requestedBy &&
+    (!teamId || String(faculty.requestedBy._id) === String(teamId));
+
+  if (!legacyMatch) {
     throw new ApiError(404, "No pending mentorship request found");
   }
+
+  faculty.isRequestAccepted = true;
+  await faculty.save();
 
   const teamRecipients = await getTeamRecipientIds(faculty.requestedBy?._id);
   if (teamRecipients.length > 0) {
@@ -112,15 +227,49 @@ const rejectMentorshipRequest = asyncHandler(async (req, res) => {
     throw new ApiError(401, "Unauthorised access");
   }
 
-  const profile = await Profile.findOne({ user: req.user._id }).select("roleProfile roleProfileModel");
-  if (!profile?.roleProfile || profile.roleProfileModel !== ROLE_PROFILE_MODEL.faculty) {
-    throw new ApiError(403, "Only faculty can reject mentorship requests");
+  const facultyProfileId = await getFacultyProfileOrThrow(
+    req.user._id,
+    "Only faculty can reject mentorship requests"
+  );
+
+  const { requestId, teamId } = req.body ?? {};
+  const query = { faculty: facultyProfileId, status: "pending" };
+  if (requestId && mongoose.isValidObjectId(requestId)) query._id = requestId;
+  if (teamId && mongoose.isValidObjectId(teamId)) query.team = teamId;
+
+  const rejectedDoc = await MentorshipRequest.findOneAndUpdate(
+    query,
+    { $set: { status: "rejected", respondedAt: new Date() } },
+    { new: true }
+  );
+
+  if (rejectedDoc) {
+    const teamRecipients = await getTeamRecipientIds(rejectedDoc.team);
+    if (teamRecipients.length > 0) {
+      await notifyUsers({
+        recipientIds: teamRecipients,
+        senderId: req.user._id,
+        type: "mentorship_rejected",
+        title: "Mentorship Request Declined",
+        message: `${req.user.fullname || "Faculty"} declined your mentorship request.`,
+        relatedModel: "Team",
+        relatedId: rejectedDoc.team,
+        sendEmail: true,
+        emailSubject: "Mentorship Request Declined",
+      });
+    }
+
+    return res
+      .status(200)
+      .json(new ApiResponse(200, rejectedDoc, "Mentorship request rejected successfully"));
   }
 
+  // Legacy fallback
   const existingPending = await FacultyProfile.findOne({
-    _id: profile.roleProfile,
+    _id: facultyProfileId,
     isRequested: true,
     isRequestAccepted: { $ne: true },
+    ...(teamId && mongoose.isValidObjectId(teamId) ? { requestedBy: teamId } : {}),
   }).select("requestedBy");
 
   if (!existingPending) {
@@ -129,7 +278,7 @@ const rejectMentorshipRequest = asyncHandler(async (req, res) => {
 
   const faculty = await FacultyProfile.findOneAndUpdate(
     {
-      _id: profile.roleProfile,
+      _id: facultyProfileId,
       isRequested: true,
       isRequestAccepted: { $ne: true },
     },
@@ -179,25 +328,20 @@ const rejectProposal = asyncHandler(async (req, res) => {
     throw new ApiError(400, "Rejection reason cannot be empty");
   }
 
-  const profile = await Profile.findOne({ user: req.user._id }).select("roleProfile roleProfileModel");
-  if (!profile?.roleProfile || profile.roleProfileModel !== ROLE_PROFILE_MODEL.faculty) {
-    throw new ApiError(403, "Only faculty can reject proposals");
-  }
+  const facultyProfileId = await getFacultyProfileOrThrow(
+    req.user._id,
+    "Only faculty can reject proposals"
+  );
 
-  const faculty = await FacultyProfile.findOne({
-    _id: profile.roleProfile,
-    isRequested: true,
-    isRequestAccepted: true,
-  }).select("requestedBy");
-
-  if (!faculty?.requestedBy) {
+  const teamIds = await getActiveMentorshipTeamIdsForFaculty(facultyProfileId);
+  if (teamIds.length === 0) {
     throw new ApiError(403, "You are not mentoring any team");
   }
 
   const proposal = await Proposal.findOneAndUpdate(
     {
       _id: proposalId,
-      team: faculty.requestedBy,
+      team: { $in: teamIds },
       isRejected: { $ne: true },
       status: { $in: ["submitted", "under_review"] },
     },
@@ -281,25 +425,20 @@ const suggestChanges = asyncHandler(async (req, res) => {
     return { suggestedBy: req.user._id, section, message };
   });
 
-  const profile = await Profile.findOne({ user: req.user._id }).select("roleProfile roleProfileModel");
-  if (!profile?.roleProfile || profile.roleProfileModel !== ROLE_PROFILE_MODEL.faculty) {
-    throw new ApiError(403, "Only faculty can suggest changes");
-  }
+  const facultyProfileId = await getFacultyProfileOrThrow(
+    req.user._id,
+    "Only faculty can suggest changes"
+  );
 
-  const faculty = await FacultyProfile.findOne({
-    _id: profile.roleProfile,
-    isRequested: true,
-    isRequestAccepted: true,
-  }).select("requestedBy");
-
-  if (!faculty?.requestedBy) {
+  const teamIds = await getActiveMentorshipTeamIdsForFaculty(facultyProfileId);
+  if (teamIds.length === 0) {
     throw new ApiError(403, "You are not mentoring any team");
   }
 
   const proposal = await Proposal.findOneAndUpdate(
     {
       _id: proposalId,
-      team: faculty.requestedBy,
+      team: { $in: teamIds },
       isRejected: { $ne: true },
       status: { $in: ["submitted", "under_review", "needs_revision"] },
     },
@@ -351,25 +490,20 @@ const acceptProposal = asyncHandler(async (req, res) => {
     throw new ApiError(400, "Invalid proposal id");
   }
 
-  const profile = await Profile.findOne({ user: req.user._id }).select("roleProfile roleProfileModel");
-  if (!profile?.roleProfile || profile.roleProfileModel !== ROLE_PROFILE_MODEL.faculty) {
-    throw new ApiError(403, "Only faculty can accept proposals");
-  }
+  const facultyProfileId = await getFacultyProfileOrThrow(
+    req.user._id,
+    "Only faculty can accept proposals"
+  );
 
-  const faculty = await FacultyProfile.findOne({
-    _id: profile.roleProfile,
-    isRequested: true,
-    isRequestAccepted: true,
-  }).select("requestedBy");
-
-  if (!faculty?.requestedBy) {
+  const teamIds = await getActiveMentorshipTeamIdsForFaculty(facultyProfileId);
+  if (teamIds.length === 0) {
     throw new ApiError(403, "You are not mentoring any team");
   }
 
   const proposal = await Proposal.findOneAndUpdate(
     {
       _id: proposalId,
-      team: faculty.requestedBy,
+      team: { $in: teamIds },
       isRejected: { $ne: true },
       status: { $in: ["submitted", "under_review"] },
     },
@@ -431,22 +565,17 @@ const seeProjectProgress = asyncHandler(async (req, res) => {
     throw new ApiError(400, "Invalid project id");
   }
 
-  const profile = await Profile.findOne({ user: req.user._id }).select("roleProfile roleProfileModel");
-  if (!profile?.roleProfile || profile.roleProfileModel !== ROLE_PROFILE_MODEL.faculty) {
-    throw new ApiError(403, "Only faculty can view project progress");
-  }
+  const facultyProfileId = await getFacultyProfileOrThrow(
+    req.user._id,
+    "Only faculty can view project progress"
+  );
 
-  const faculty = await FacultyProfile.findOne({
-    _id: profile.roleProfile,
-    isRequested: true,
-    isRequestAccepted: true,
-  }).select("requestedBy");
-
-  if (!faculty?.requestedBy) {
+  const teamIds = await getActiveMentorshipTeamIdsForFaculty(facultyProfileId);
+  if (teamIds.length === 0) {
     throw new ApiError(403, "You are not mentoring any team");
   }
 
-  const project = await Project.findOne({ _id: projectId, team: faculty.requestedBy })
+  const project = await Project.findOne({ _id: projectId, team: { $in: teamIds } })
     .select("projectName technologies estimatedDuration problem team")
     .populate("problem", "title category")
     .populate("team", "name")
@@ -496,22 +625,19 @@ const getMentoredProposals = asyncHandler(async (req, res) => {
 
   const profile = await Profile.findOne({ user: req.user._id }).select("roleProfile roleProfileModel");
   if (!profile?.roleProfile || profile.roleProfileModel !== ROLE_PROFILE_MODEL.faculty) {
-    throw new ApiError(403, "Only faculty can view mentored proposals");
+    return res
+      .status(200)
+      .json(new ApiResponse(200, [], "Complete your faculty profile to view mentored proposals"));
   }
 
-  const faculty = await FacultyProfile.findOne({
-    _id: profile.roleProfile,
-    isRequested: true,
-    isRequestAccepted: true,
-  }).select("requestedBy");
-
-  if (!faculty?.requestedBy) {
+  const teamIds = await getActiveMentorshipTeamIdsForFaculty(profile.roleProfile);
+  if (teamIds.length === 0) {
     return res
       .status(200)
       .json(new ApiResponse(200, [], "You are not mentoring any team yet"));
   }
 
-  const filter = { team: faculty.requestedBy, status: { $ne: "draft" } };
+  const filter = { team: { $in: teamIds }, status: { $ne: "draft" } };
   if (req.query.status) {
     const status = String(req.query.status);
     const validStatuses = ["draft", "submitted", "under_review", "needs_revision", "approved", "rejected"];
@@ -542,22 +668,17 @@ const getMentoredProposalDetails = asyncHandler(async (req, res) => {
     throw new ApiError(400, "Invalid proposal id");
   }
 
-  const profile = await Profile.findOne({ user: req.user._id }).select("roleProfile roleProfileModel");
-  if (!profile?.roleProfile || profile.roleProfileModel !== ROLE_PROFILE_MODEL.faculty) {
-    throw new ApiError(403, "Only faculty can view mentored proposals");
-  }
+  const facultyProfileId = await getFacultyProfileOrThrow(
+    req.user._id,
+    "Only faculty can view mentored proposals"
+  );
 
-  const faculty = await FacultyProfile.findOne({
-    _id: profile.roleProfile,
-    isRequested: true,
-    isRequestAccepted: true,
-  }).select("requestedBy");
-
-  if (!faculty?.requestedBy) {
+  const teamIds = await getActiveMentorshipTeamIdsForFaculty(facultyProfileId);
+  if (teamIds.length === 0) {
     throw new ApiError(403, "You are not mentoring any team");
   }
 
-  const proposal = await Proposal.findOne({ _id: proposalId, team: faculty.requestedBy })
+  const proposal = await Proposal.findOne({ _id: proposalId, team: { $in: teamIds } })
     .populate("project", "projectName projectDescription status")
     .populate("team", "name leader teamMembers")
     .populate("createdBy", "fullname username")
@@ -579,41 +700,109 @@ const getMentoredTeam = asyncHandler(async (req, res) => {
 
   const profile = await Profile.findOne({ user: req.user._id }).select("roleProfile roleProfileModel");
   if (!profile?.roleProfile || profile.roleProfileModel !== ROLE_PROFILE_MODEL.faculty) {
-    throw new ApiError(403, "Only faculty can view mentored team");
+    return res.status(200).json(
+      new ApiResponse(
+        200,
+        {
+          team: null,
+          teams: [],
+          projects: [],
+          maxTeams: 5,
+          activeTeamCount: 0,
+          remainingCapacity: 5,
+        },
+        "Complete your faculty profile to view mentored teams"
+      )
+    );
+  }
+  const facultyProfileId = profile.roleProfile;
+
+  const [faculty, acceptedDocs] = await Promise.all([
+    FacultyProfile.findById(facultyProfileId)
+      .select("maxTeams isRequested isRequestAccepted requestedBy updatedAt")
+      .populate({
+        path: "requestedBy",
+        select: "name description maxMembers leader teamMembers",
+        populate: [
+          { path: "leader", select: "fullname username email" },
+          { path: "teamMembers", select: "fullname username email" },
+        ],
+      })
+      .lean(),
+    MentorshipRequest.find({ faculty: facultyProfileId, status: "accepted" })
+      .populate({
+        path: "team",
+        select: "name description maxMembers leader teamMembers",
+        populate: [
+          { path: "leader", select: "fullname username email" },
+          { path: "teamMembers", select: "fullname username email" },
+        ],
+      })
+      .sort({ respondedAt: -1, updatedAt: -1 })
+      .lean(),
+  ]);
+
+  const maxTeams = getFacultyMaxTeams(faculty);
+  const teamMap = new Map();
+  const mentoredSinceByTeam = {};
+
+  for (const doc of acceptedDocs) {
+    if (!doc.team) continue;
+    const tid = String(doc.team._id);
+    teamMap.set(tid, doc.team);
+    mentoredSinceByTeam[tid] = doc.respondedAt || doc.updatedAt || doc.createdAt;
   }
 
-  const faculty = await FacultyProfile.findOne({
-    _id: profile.roleProfile,
-    isRequested: true,
-    isRequestAccepted: true,
-  })
-    .select("requestedBy updatedAt")
-    .populate({
-      path: "requestedBy",
-      select: "name description maxMembers leader teamMembers",
-      populate: [
-        { path: "leader", select: "fullname username email" },
-        { path: "teamMembers", select: "fullname username email" },
-      ],
-    })
-    .lean();
-
-  if (!faculty?.requestedBy) {
-    return res
-      .status(200)
-      .json(new ApiResponse(200, { team: null, projects: [] }, "You are not mentoring any team yet"));
+  if (
+    faculty?.isRequested &&
+    faculty?.isRequestAccepted &&
+    faculty?.requestedBy &&
+    !teamMap.has(String(faculty.requestedBy._id))
+  ) {
+    const tid = String(faculty.requestedBy._id);
+    teamMap.set(tid, faculty.requestedBy);
+    mentoredSinceByTeam[tid] = faculty.updatedAt;
   }
 
-  const projects = await Project.find({ team: faculty.requestedBy._id })
-    .select("projectName projectDescription status technologies estimatedDuration problem updatedAt")
+  const teams = [...teamMap.values()];
+  if (teams.length === 0) {
+    return res.status(200).json(
+      new ApiResponse(
+        200,
+        {
+          team: null,
+          teams: [],
+          projects: [],
+          maxTeams,
+          activeTeamCount: 0,
+          remainingCapacity: maxTeams,
+        },
+        "You are not mentoring any team yet"
+      )
+    );
+  }
+
+  const projects = await Project.find({ team: { $in: teams.map((t) => t._id) } })
+    .select("projectName projectDescription status technologies estimatedDuration problem team updatedAt")
     .populate("problem", "title category severity urgency")
     .lean();
+
+  const firstTeamId = String(teams[0]._id);
 
   return res.status(200).json(
     new ApiResponse(
       200,
-      { team: faculty.requestedBy, projects, mentoredSince: faculty.updatedAt },
-      "Mentored team fetched successfully"
+      {
+        team: teams[0],
+        teams,
+        projects,
+        maxTeams,
+        activeTeamCount: teams.length,
+        remainingCapacity: Math.max(0, maxTeams - teams.length),
+        mentoredSince: mentoredSinceByTeam[firstTeamId] || faculty?.updatedAt,
+        mentoredSinceByTeam,
+      },
+      "Mentored teams fetched successfully"
     )
   );
 });
@@ -623,15 +812,51 @@ const endMentorship = asyncHandler(async (req, res) => {
     throw new ApiError(401, "Unauthorised access");
   }
 
-  const profile = await Profile.findOne({ user: req.user._id }).select("roleProfile roleProfileModel");
-  if (!profile?.roleProfile || profile.roleProfileModel !== ROLE_PROFILE_MODEL.faculty) {
-    throw new ApiError(403, "Only faculty can end mentorship");
+  const facultyProfileId = await getFacultyProfileOrThrow(
+    req.user._id,
+    "Only faculty can end mentorship"
+  );
+
+  const targetTeamId = req.body?.teamId || req.query?.teamId;
+  const targetRequestId = req.body?.requestId || req.query?.requestId;
+
+  const query = { faculty: facultyProfileId, status: "accepted" };
+  if (targetRequestId && mongoose.isValidObjectId(targetRequestId)) query._id = targetRequestId;
+  if (targetTeamId && mongoose.isValidObjectId(targetTeamId)) query.team = targetTeamId;
+
+  const endedDoc = await MentorshipRequest.findOneAndUpdate(
+    query,
+    { $set: { status: "ended", endedAt: new Date() } },
+    { new: true }
+  ).populate("team", "name");
+
+  if (endedDoc?.team) {
+    const teamRecipients = await getTeamRecipientIds(endedDoc.team._id);
+    if (teamRecipients.length > 0) {
+      await notifyUsers({
+        recipientIds: teamRecipients,
+        senderId: req.user._id,
+        type: "mentorship_cancelled",
+        title: "Mentorship Ended",
+        message: `${req.user.fullname || "Faculty"} has ended mentorship for team "${endedDoc.team.name}".`,
+        relatedModel: "Team",
+        relatedId: endedDoc.team._id,
+        sendEmail: true,
+        emailSubject: `Mentorship Ended for ${endedDoc.team.name}`,
+      });
+    }
+
+    return res
+      .status(200)
+      .json(new ApiResponse(200, { teamId: endedDoc.team._id }, "Mentorship ended successfully"));
   }
 
+  // Legacy fallback
   const existing = await FacultyProfile.findOne({
-    _id: profile.roleProfile,
+    _id: facultyProfileId,
     isRequested: true,
     isRequestAccepted: true,
+    ...(targetTeamId && mongoose.isValidObjectId(targetTeamId) ? { requestedBy: targetTeamId } : {}),
   })
     .select("requestedBy")
     .populate("requestedBy", "name");
@@ -641,7 +866,7 @@ const endMentorship = asyncHandler(async (req, res) => {
   }
 
   await FacultyProfile.updateOne(
-    { _id: profile.roleProfile, isRequested: true, isRequestAccepted: true },
+    { _id: facultyProfileId, isRequested: true, isRequestAccepted: true },
     {
       $set: { isRequested: false, isRequestAccepted: false },
       $unset: { requestedBy: "" },
@@ -678,25 +903,20 @@ const startProposalReview = asyncHandler(async (req, res) => {
     throw new ApiError(400, "Invalid proposal id");
   }
 
-  const profile = await Profile.findOne({ user: req.user._id }).select("roleProfile roleProfileModel");
-  if (!profile?.roleProfile || profile.roleProfileModel !== ROLE_PROFILE_MODEL.faculty) {
-    throw new ApiError(403, "Only faculty can review proposals");
-  }
+  const facultyProfileId = await getFacultyProfileOrThrow(
+    req.user._id,
+    "Only faculty can review proposals"
+  );
 
-  const faculty = await FacultyProfile.findOne({
-    _id: profile.roleProfile,
-    isRequested: true,
-    isRequestAccepted: true,
-  }).select("requestedBy");
-
-  if (!faculty?.requestedBy) {
+  const teamIds = await getActiveMentorshipTeamIdsForFaculty(facultyProfileId);
+  if (teamIds.length === 0) {
     throw new ApiError(403, "You are not mentoring any team");
   }
 
   const proposal = await Proposal.findOneAndUpdate(
     {
       _id: proposalId,
-      team: faculty.requestedBy,
+      team: { $in: teamIds },
       isRejected: { $ne: true },
       status: "submitted",
     },

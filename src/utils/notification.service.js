@@ -4,6 +4,7 @@ import { Team } from "../models/team-models.js";
 import { Profile } from "../models/profile.models.js";
 import { FacultyProfile } from "../models/faculty-profile.models.js";
 import { ROLE_PROFILE_MODEL } from "../models/role-profile.models.js";
+import { getTeamMentorshipRecord } from "./mentorship.service.js";
 import { sendEventMail } from "./mail.js";
 
 
@@ -17,19 +18,14 @@ export const getTeamRecipientIds = async (teamId) => {
 
 export const getTeamMentorUserId = async (teamId) => {
   if (!teamId) return null;
-  const faculty = await FacultyProfile.findOne({
-    requestedBy: teamId,
-    isRequested: true,
-    isRequestAccepted: true,
-  })
-    .select("_id")
-    .lean();
-
-  if (!faculty) return null;
+  const record = await getTeamMentorshipRecord(teamId);
+  if (!record || record.status !== "accepted" || !record.facultyId) return null;
 
   const profile = await Profile.findOne({
-    roleProfile: faculty._id,
-    roleProfileModel: ROLE_PROFILE_MODEL.faculty,
+    $or: [
+      { roleProfile: record.facultyId, roleProfileModel: ROLE_PROFILE_MODEL.faculty },
+      { faculty_profile: record.facultyId },
+    ],
   })
     .select("user")
     .lean();

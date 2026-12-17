@@ -19,6 +19,7 @@ import {
   listReporterProfiles,
   verifyReporterProfile,
   listAllProjects,
+  getProjectDetails,
   adminUpdateProjectStatus,
   listAllProposals,
   getDashboardStats,
@@ -56,6 +57,7 @@ router.patch("/verifications/reporters/:reporterId", verifyReporterProfile);
 
 // Project & Proposal Oversight
 router.get("/projects", listAllProjects);
+router.get("/projects/:projectId", getProjectDetails);
 router.patch("/projects/:projectId/status", adminUpdateProjectStatus);
 router.get("/proposals", listAllProposals);
 

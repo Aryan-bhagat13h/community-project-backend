@@ -13,12 +13,20 @@ import { Proposal } from "../models/proposal.models.js";
 import { Prototype } from "../models/prototype.models.js";
 import { TestReport } from "../models/test-report.models.js";
 import { FinalReport } from "../models/final-report.models.js";
+import { ProgressUpdate } from "../models/progress-update.models.js";
+import { MentorshipRequest } from "../models/mentorship-request.models.js";
 import { Notification } from "../models/notification.models.js";
 import { AuditLog, PLATFORM_AUDIT_ACTIONS } from "../models/audit-log.models.js";
 import { PrototypeAuditLog } from "../models/prototype-auditlog.models.js";
 import { ROLE_PROFILE_MODEL } from "../models/role-profile.models.js";
 import { recordAuditLog } from "../utils/audit-log.service.js";
 import { updateProjectLifecycle } from "../utils/project-lifecycle.js";
+import {
+  getActiveMentorshipTeamIdsForFaculty,
+  getActiveTeamCountMapForFaculties,
+  getFacultyMaxTeams,
+  getTeamMentorshipRecord,
+} from "../utils/mentorship.service.js";
 import { notifyUsers, getTeamRecipientIds, getTeamMentorUserId } from "../utils/notification.service.js";
 
 const VALID_ROLES = ["student", "faculty", "admin", "reporter"];
@@ -118,9 +126,91 @@ const getUserDetails = asyncHandler(async (req, res) => {
 
   const profile = await Profile.findOne({ user: user._id }).populate("roleProfile").lean();
 
+  let roleDetails = null;
+
+  if (user.role === "student") {
+    const teams = await Team.find({
+      $or: [{ leader: user._id }, { teamMembers: user._id }],
+    })
+      .select("name description maxMembers leader teamMembers")
+      .lean();
+    const teamIds = teams.map((t) => t._id);
+    const projects = teamIds.length
+      ? await Project.find({ team: { $in: teamIds } })
+          .select("projectName status team problem createdAt updatedAt")
+          .populate("problem", "title category")
+          .lean()
+      : [];
+    const mentorRecords = await Promise.all(teamIds.map((tid) => getTeamMentorshipRecord(tid)));
+    const acceptedMentorRecord = mentorRecords.find((r) => r && r.status === "accepted") || mentorRecords.find(Boolean) || null;
+    let assignedMentor = null;
+    if (acceptedMentorRecord?.facultyId) {
+      const [fp, fbp] = await Promise.all([
+        FacultyProfile.findById(acceptedMentorRecord.facultyId).select("institution department designation").lean(),
+        Profile.findOne({
+          $or: [
+            { roleProfile: acceptedMentorRecord.facultyId, roleProfileModel: ROLE_PROFILE_MODEL.faculty },
+            { faculty_profile: acceptedMentorRecord.facultyId },
+          ],
+        })
+          .select("user profilePhoto")
+          .populate("user", "fullname username")
+          .lean(),
+      ]);
+      if (fp) {
+        assignedMentor = {
+          _id: fp._id,
+          status: acceptedMentorRecord.status,
+          institution: fp.institution,
+          department: fp.department,
+          designation: fp.designation,
+          profilePhoto: fbp?.profilePhoto ?? null,
+          user: fbp?.user ?? null,
+        };
+      }
+    }
+    roleDetails = { teams, projects, assignedMentor };
+  } else if (user.role === "faculty" && profile?.roleProfile) {
+    const fp = profile.roleProfile;
+    const [activeTeamIds, pendingCount] = await Promise.all([
+      getActiveMentorshipTeamIdsForFaculty(fp._id),
+      MentorshipRequest.countDocuments({ faculty: fp._id, status: "pending" }),
+    ]);
+    const [mentoredTeams, mentoredProjects] = activeTeamIds.length
+      ? await Promise.all([
+          Team.find({ _id: { $in: activeTeamIds } }).select("name description maxMembers teamMembers").lean(),
+          Project.find({ team: { $in: activeTeamIds } })
+            .select("projectName status team createdAt updatedAt")
+            .lean(),
+        ])
+      : [[], []];
+    const maxTeams = getFacultyMaxTeams(fp);
+    roleDetails = {
+      mentoredTeams,
+      mentoredProjects,
+      activeTeamCount: activeTeamIds.length,
+      maxTeams,
+      remainingCapacity: Math.max(0, maxTeams - activeTeamIds.length),
+      pendingRequestsCount: pendingCount,
+    };
+  } else if (user.role === "reporter") {
+    const problems = await Problem.find({ reportedBy: user._id, isDeleted: { $ne: true } })
+      .select("title category severity verificationStatus status createdAt")
+      .sort({ createdAt: -1 })
+      .limit(20)
+      .lean();
+    roleDetails = { problems };
+  }
+
   return res
     .status(200)
-    .json(new ApiResponse(200, { user, profile: profile || null }, "User details fetched successfully"));
+    .json(
+      new ApiResponse(
+        200,
+        { user, profile: profile || null, roleDetails },
+        "User details fetched successfully"
+      )
+    );
 });
 
 const updateUserStatus = asyncHandler(async (req, res) => {
@@ -322,32 +412,217 @@ const listAllProjects = asyncHandler(async (req, res) => {
     filter.status = status;
   }
 
+  if (req.query.team) {
+    if (!mongoose.isValidObjectId(req.query.team)) {
+      throw new ApiError(400, "Invalid team id");
+    }
+    filter.team = req.query.team;
+  }
+
+  if (req.query.category) {
+    const problemIds = await Problem.distinct("_id", {
+      category: new RegExp(`^${escapeRegex(String(req.query.category).trim())}$`, "i"),
+      isDeleted: { $ne: true },
+    });
+    filter.problem = { $in: problemIds };
+  }
+
+  if (req.query.mentor) {
+    if (!mongoose.isValidObjectId(req.query.mentor)) {
+      throw new ApiError(400, "Invalid mentor id");
+    }
+    const mentorTeamIds = await getActiveMentorshipTeamIdsForFaculty(req.query.mentor);
+    filter.team = filter.team ? filter.team : { $in: mentorTeamIds };
+  }
+
+  const dateRange = parseDateRange(req.query);
+  if (dateRange) filter.createdAt = dateRange;
+
   if (req.query.search && String(req.query.search).trim()) {
     const pattern = new RegExp(escapeRegex(String(req.query.search).trim()), "i");
-    filter.$or = [{ projectName: pattern }, { objective: pattern }];
+    filter.$or = [{ projectName: pattern }, { objective: pattern }, { projectDescription: pattern }];
   }
+
+  const sortField = ["createdAt", "updatedAt", "status", "projectName"].includes(req.query.sortBy)
+    ? req.query.sortBy
+    : "updatedAt";
+  const sortOrder = req.query.sortOrder === "asc" ? 1 : -1;
 
   const [projects, total] = await Promise.all([
     Project.find(filter)
-      .populate("team", "name")
-      .populate("problem", "title category severity")
-      .populate("createdBy", "fullname username")
-      .sort({ updatedAt: -1 })
+      .populate({
+        path: "team",
+        select: "name leader teamMembers maxMembers",
+        populate: [
+          { path: "leader", select: "fullname username" },
+          { path: "teamMembers", select: "fullname username" },
+        ],
+      })
+      .populate("problem", "title category severity urgency")
+      .populate("createdBy", "fullname username email")
+      .sort({ [sortField]: sortOrder, _id: -1 })
       .skip(skip)
       .limit(limit)
       .lean(),
     Project.countDocuments(filter),
   ]);
 
+  const teamIds = [...new Set(projects.map((p) => p.team?._id).filter(Boolean).map(String))];
+  const mentorByTeam = new Map();
+  if (teamIds.length > 0) {
+    const [reqDocs, legacyFaculties] = await Promise.all([
+      MentorshipRequest.find({ team: { $in: teamIds }, status: "accepted" })
+        .select("faculty team")
+        .lean(),
+      FacultyProfile.find({ requestedBy: { $in: teamIds }, isRequested: true, isRequestAccepted: true })
+        .select("_id requestedBy")
+        .lean(),
+    ]);
+    const facIds = [
+      ...new Set([...reqDocs.map((r) => String(r.faculty)), ...legacyFaculties.map((f) => String(f._id))]),
+    ];
+    if (facIds.length > 0) {
+      const [facDocs, baseProfiles] = await Promise.all([
+        FacultyProfile.find({ _id: { $in: facIds } }).select("institution department designation").lean(),
+        Profile.find({
+          $or: [
+            { roleProfile: { $in: facIds }, roleProfileModel: ROLE_PROFILE_MODEL.faculty },
+            { faculty_profile: { $in: facIds } },
+          ],
+        })
+          .select("user roleProfile faculty_profile profilePhoto")
+          .populate("user", "fullname username")
+          .lean(),
+      ]);
+      const facMap = new Map(facDocs.map((f) => [String(f._id), f]));
+      const bpMap = new Map(baseProfiles.map((bp) => [String(bp.roleProfile || bp.faculty_profile), bp]));
+      const assign = (tid, fid) => {
+        const f = facMap.get(String(fid));
+        if (!f) return;
+        const bp = bpMap.get(String(fid));
+        mentorByTeam.set(String(tid), {
+          _id: f._id,
+          institution: f.institution,
+          department: f.department,
+          designation: f.designation,
+          profilePhoto: bp?.profilePhoto ?? null,
+          user: bp?.user ?? null,
+        });
+      };
+      for (const f of legacyFaculties) assign(f.requestedBy, f._id);
+      for (const r of reqDocs) assign(r.team, r.faculty);
+    }
+  }
+
+  const enrichedProjects = projects.map((p) => ({
+    ...p,
+    mentor: p.team?._id ? mentorByTeam.get(String(p.team._id)) || null : null,
+  }));
+
   const totalPages = Math.ceil(total / limit);
   return res.status(200).json(
     new ApiResponse(
       200,
       {
-        projects,
+        projects: enrichedProjects,
         pagination: { total, page, limit, totalPages, hasNextPage: page < totalPages, hasPrevPage: page > 1 },
       },
       "Projects fetched successfully"
+    )
+  );
+});
+
+const getProjectDetails = asyncHandler(async (req, res) => {
+  const { projectId } = req.params;
+  if (!mongoose.isValidObjectId(projectId)) {
+    throw new ApiError(400, "Invalid project id");
+  }
+
+  const project = await Project.findById(projectId)
+    .populate("problem", "title description category severity urgency location locationType problemPhoto")
+    .populate({
+      path: "team",
+      select: "name description leader teamMembers maxMembers",
+      populate: [
+        { path: "leader", select: "fullname username email" },
+        { path: "teamMembers", select: "fullname username email" },
+      ],
+    })
+    .populate("createdBy", "fullname username email")
+    .lean();
+
+  if (!project) {
+    throw new ApiError(404, "Project not found");
+  }
+
+  const [proposals, progressUpdates, prototypes, testReports, finalReports, mentorRecord] =
+    await Promise.all([
+      Proposal.find({ project: project._id })
+        .select("title status solutionDescription createdBy submittedAt approvedAt rejectedAt updatedAt")
+        .populate("createdBy", "fullname username")
+        .sort({ updatedAt: -1 })
+        .lean(),
+      ProgressUpdate.find({ project: project._id })
+        .select("title description percentComplete postedBy createdAt")
+        .populate("postedBy", "fullname username")
+        .sort({ createdAt: -1 })
+        .limit(20)
+        .lean(),
+      Prototype.find({ project: project._id, isRemoved: { $ne: true } })
+        .select("title version type reviewStatus demoUrl repositoryUrl submittedAt reviewedAt updatedAt")
+        .sort({ updatedAt: -1 })
+        .lean(),
+      TestReport.find({ project: project._id, isDeleted: { $ne: true } })
+        .select("title reviewStatus totalTests passedTests failedTests blockedTests testingSummary testEvidence submittedAt reviewedAt updatedAt")
+        .sort({ updatedAt: -1 })
+        .lean(),
+      FinalReport.find({ project: project._id, isDeleted: { $ne: true } })
+        .select("title reviewStatus finalScore finalGrade executiveSummary documents submittedAt evaluatedAt updatedAt")
+        .sort({ updatedAt: -1 })
+        .lean(),
+      project.team?._id ? getTeamMentorshipRecord(project.team._id) : Promise.resolve(null),
+    ]);
+
+  let mentor = null;
+  if (mentorRecord?.facultyId) {
+    const [fp, bp] = await Promise.all([
+      FacultyProfile.findById(mentorRecord.facultyId)
+        .select("institution department designation expertise mentorshipAreas")
+        .lean(),
+      Profile.findOne({
+        $or: [
+          { roleProfile: mentorRecord.facultyId, roleProfileModel: ROLE_PROFILE_MODEL.faculty },
+          { faculty_profile: mentorRecord.facultyId },
+        ],
+      })
+        .select("user profilePhoto bio")
+        .populate("user", "fullname username email")
+        .lean(),
+    ]);
+    if (fp) {
+      mentor = {
+        ...fp,
+        mentorshipStatus: mentorRecord.status,
+        profilePhoto: bp?.profilePhoto ?? null,
+        bio: bp?.bio ?? null,
+        user: bp?.user ?? null,
+      };
+    }
+  }
+
+  return res.status(200).json(
+    new ApiResponse(
+      200,
+      {
+        project,
+        mentor,
+        proposals,
+        progressUpdates,
+        prototypes,
+        testReports,
+        finalReports,
+      },
+      "Project details fetched successfully"
     )
   );
 });
@@ -578,7 +853,23 @@ const getPlatformAnalytics = asyncHandler(async (req, res) => {
     { $project: { _id: 0, date: "$_id", count: 1 } },
   ];
 
-  const [problemsTrend, projectsTrend, usersTrend, completedProjectsTrend] = await Promise.all([
+  const [
+    problemsTrend,
+    projectsTrend,
+    usersTrend,
+    completedProjectsTrend,
+    problemUrgency,
+    problemLocations,
+    projectCategoryAgg,
+    facultyProfiles,
+    activeCountMap,
+    mentorshipReqStatus,
+    legacyPendingCount,
+    adoptedProblemsCount,
+    approvedPrototypesCount,
+    approvedTestsCount,
+    approvedFinalsCount,
+  ] = await Promise.all([
     Problem.aggregate(dailyPipeline({ isDeleted: false })),
     Project.aggregate(dailyPipeline()),
     User.aggregate(dailyPipeline()),
@@ -593,7 +884,43 @@ const getPlatformAnalytics = asyncHandler(async (req, res) => {
       { $sort: { _id: 1 } },
       { $project: { _id: 0, date: "$_id", count: 1 } },
     ]),
+    Problem.aggregate([
+      { $match: { isDeleted: false } },
+      { $group: { _id: "$urgency", count: { $sum: 1 } } },
+    ]),
+    Problem.aggregate([
+      { $match: { isDeleted: false } },
+      { $group: { _id: "$locationType", count: { $sum: 1 } } },
+    ]),
+    Project.aggregate([
+      {
+        $lookup: {
+          from: "problems",
+          localField: "problem",
+          foreignField: "_id",
+          as: "prob",
+        },
+      },
+      { $unwind: { path: "$prob", preserveNullAndEmptyArrays: true } },
+      { $group: { _id: { $ifNull: ["$prob.category", "uncategorized"] }, count: { $sum: 1 } } },
+    ]),
+    FacultyProfile.find({ verificationStatus: { $ne: "rejected" } }).select("_id maxTeams").lean(),
+    getActiveTeamCountMapForFaculties([]),
+    MentorshipRequest.aggregate([{ $group: { _id: "$status", count: { $sum: 1 } } }]),
+    FacultyProfile.countDocuments({ isRequested: true, isRequestAccepted: { $ne: true } }),
+    Problem.countDocuments({ isDeleted: false, isAdopted: true }),
+    Prototype.countDocuments({ isRemoved: { $ne: true }, reviewStatus: "approved" }),
+    TestReport.countDocuments({ isDeleted: { $ne: true }, reviewStatus: "approved" }),
+    FinalReport.countDocuments({ isDeleted: { $ne: true }, reviewStatus: "approved" }),
   ]);
+
+  let totalActiveMentorships = 0;
+  for (const teamSet of activeCountMap.values()) {
+    totalActiveMentorships += teamSet.size;
+  }
+
+  const reqStatusMap = toCountMap(mentorshipReqStatus);
+  const pendingMentorshipRequests = (reqStatusMap.pending || 0) + legacyPendingCount;
 
   return res.status(200).json(
     new ApiResponse(
@@ -606,6 +933,27 @@ const getPlatformAnalytics = asyncHandler(async (req, res) => {
           problemsReported: problemsTrend,
           projectsCreated: projectsTrend,
           projectsCompleted: completedProjectsTrend,
+        },
+        breakdowns: {
+          problemsByUrgency: toCountMap(problemUrgency),
+          problemsByLocationType: toCountMap(problemLocations),
+          projectsByCategory: toCountMap(projectCategoryAgg),
+        },
+        mentorship: {
+          totalMentors: facultyProfiles.length,
+          activeMentorships: totalActiveMentorships,
+          pendingRequests: pendingMentorshipRequests,
+          acceptedRequests: Math.max(reqStatusMap.accepted || 0, totalActiveMentorships),
+          rejectedRequests: reqStatusMap.rejected || 0,
+          avgTeamsPerMentor: facultyProfiles.length
+            ? Math.round((totalActiveMentorships / facultyProfiles.length) * 100) / 100
+            : 0,
+        },
+        impact: {
+          problemsAddressed: adoptedProblemsCount,
+          approvedPrototypes: approvedPrototypesCount,
+          approvedTestReports: approvedTestsCount,
+          approvedFinalReports: approvedFinalsCount,
         },
       },
       "Platform analytics fetched successfully"
@@ -734,6 +1082,7 @@ export {
   listReporterProfiles,
   verifyReporterProfile,
   listAllProjects,
+  getProjectDetails,
   adminUpdateProjectStatus,
   listAllProposals,
   getDashboardStats,

@@ -7,11 +7,18 @@ import { SavedProblem } from '../models/saved-problem.models.js';
 import { Project } from "../models/project.models.js";
 import {Team} from '../models/team-models.js';
 import { FacultyProfile } from "../models/faculty-profile.models.js";
+import { MentorshipRequest } from "../models/mentorship-request.models.js";
 import { StudentProfile } from "../models/student-profile.models.js";
 import { Profile } from "../models/profile.models.js";
 import { User } from "../models/user.models.js";
 import { ROLE_PROFILE_MODEL } from "../models/role-profile.models.js";
 import { ProgressUpdate } from "../models/progress-update.models.js";
+import {
+  getActiveMentorshipTeamIdsForFaculty,
+  getActiveTeamCountMapForFaculties,
+  getFacultyMaxTeams,
+  getTeamMentorshipRecord,
+} from "../utils/mentorship.service.js";
 import {
   notifyUsers,
   getFacultyUserId,
@@ -403,19 +410,148 @@ const getMyProjects = asyncHandler(async (req, res) => {
     Project.countDocuments(filter),
   ]);
 
+  const projectTeamIds = [
+    ...new Set(projects.map((p) => p.team?._id || p.team).filter(Boolean).map(String)),
+  ];
+
+  const mentorByTeam = new Map();
+  if (projectTeamIds.length > 0) {
+    const [reqDocs, legacyFaculties] = await Promise.all([
+      MentorshipRequest.find({
+        team: { $in: projectTeamIds },
+        status: { $in: ["pending", "accepted"] },
+      })
+        .select("faculty team status")
+        .lean(),
+      FacultyProfile.find({
+        requestedBy: { $in: projectTeamIds },
+        isRequested: true,
+      })
+        .select(
+          "institution department designation expertise mentorshipAreas isRequestAccepted requestedBy"
+        )
+        .lean(),
+    ]);
+
+    const reqFacultyIds = reqDocs.map((r) => r.faculty).filter(Boolean);
+    const allFacultyIds = [
+      ...new Set([
+        ...reqFacultyIds.map(String),
+        ...legacyFaculties.map((f) => String(f._id)),
+      ]),
+    ];
+
+    const [facultyDocs, baseProfiles] = allFacultyIds.length
+      ? await Promise.all([
+          FacultyProfile.find({ _id: { $in: allFacultyIds } })
+            .select("institution department designation expertise mentorshipAreas")
+            .lean(),
+          Profile.find({
+            $or: [
+              { roleProfile: { $in: allFacultyIds }, roleProfileModel: ROLE_PROFILE_MODEL.faculty },
+              { faculty_profile: { $in: allFacultyIds } },
+            ],
+          })
+            .select("user roleProfile faculty_profile profilePhoto bio")
+            .populate("user", "fullname username email")
+            .lean(),
+        ])
+      : [[], []];
+
+    const facultyById = new Map(facultyDocs.map((f) => [String(f._id), f]));
+    const profileByFaculty = new Map(
+      baseProfiles.map((bp) => [String(bp.roleProfile || bp.faculty_profile), bp])
+    );
+
+    const setTeamMentor = (tid, f, status) => {
+      if (!f) return;
+      const bp = profileByFaculty.get(String(f._id));
+      mentorByTeam.set(String(tid), {
+        status,
+        mentor: {
+          _id: f._id,
+          institution: f.institution,
+          department: f.department,
+          designation: f.designation,
+          expertise: f.expertise || [],
+          mentorshipAreas: f.mentorshipAreas || [],
+          profilePhoto: bp?.profilePhoto ?? null,
+          bio: bp?.bio ?? null,
+          user: bp?.user ?? null,
+        },
+      });
+    };
+
+    for (const f of legacyFaculties) {
+      setTeamMentor(f.requestedBy, f, f.isRequestAccepted ? "accepted" : "pending");
+    }
+    for (const r of reqDocs) {
+      setTeamMentor(r.team, facultyById.get(String(r.faculty)), r.status);
+    }
+  }
+
+  const enrichedProjects = projects.map((p) => {
+    const tid = String(p.team?._id || p.team || "");
+    const mInfo = mentorByTeam.get(tid);
+    return {
+      ...p,
+      mentorStatus: mInfo?.status || "none",
+      mentor: mInfo?.mentor || null,
+    };
+  });
+
   const totalPages = Math.ceil(total / limit);
 
   return res.status(200).json(
     new ApiResponse(
       200,
       {
-        projects,
+        projects: enrichedProjects,
         pagination: { total, page, limit, totalPages, hasNextPage: page < totalPages, hasPrevPage: page > 1 },
       },
       "Projects fetched successfully"
     )
   );
 });
+
+const enrichTeamMembers = async (members = []) => {
+  const userIds = members.map((m) => m?._id).filter(Boolean);
+  if (userIds.length === 0) return members;
+
+  const profiles = await Profile.find({ user: { $in: userIds } })
+    .select("user profilePhoto bio roleProfile roleProfileModel student_profile")
+    .lean();
+
+  const spIds = profiles
+    .map((p) =>
+      p.roleProfileModel === ROLE_PROFILE_MODEL.student
+        ? p.roleProfile || p.student_profile
+        : p.student_profile
+    )
+    .filter(Boolean);
+
+  const studentProfiles = spIds.length
+    ? await StudentProfile.find({ _id: { $in: spIds } }).select("skills interests").lean()
+    : [];
+
+  const spMap = new Map(studentProfiles.map((sp) => [String(sp._id), sp]));
+  const profileMap = new Map(profiles.map((p) => [String(p.user), p]));
+
+  return members.map((m) => {
+    const bp = profileMap.get(String(m._id));
+    const spId =
+      bp?.roleProfileModel === ROLE_PROFILE_MODEL.student
+        ? bp?.roleProfile || bp?.student_profile
+        : bp?.student_profile;
+    const sp = spId ? spMap.get(String(spId)) : null;
+    return {
+      ...m,
+      profilePhoto: bp?.profilePhoto ?? null,
+      bio: bp?.bio ?? null,
+      skills: Array.isArray(sp?.skills) ? sp.skills : [],
+    };
+  });
+};
 
 const getProject = asyncHandler(async (req, res) => {
   if (!req.user?._id) {
@@ -433,14 +569,21 @@ const getProject = asyncHandler(async (req, res) => {
     .populate("problem", "title category severity urgency location locationType problemPhoto")
     .populate({
       path: "team",
-      select: "name leader teamMembers maxMembers",
-      populate: { path: "teamMembers", select: "username fullname" },
+      select: "name description leader teamMembers maxMembers",
+      populate: [
+        { path: "leader", select: "username fullname email role" },
+        { path: "teamMembers", select: "username fullname email role" },
+      ],
     })
     .populate("createdBy", "username fullname")
     .lean();
 
   if (!project) {
     throw new ApiError(404, "Project not found");
+  }
+
+  if (project.team && Array.isArray(project.team.teamMembers)) {
+    project.team.teamMembers = await enrichTeamMembers(project.team.teamMembers);
   }
 
   return res
@@ -622,14 +765,22 @@ const findMentor = asyncHandler(async (req, res) => {
     $or: [{ leader: req.user._id }, { teamMembers: req.user._id }],
   });
 
+  const existingRequestedFacultyIds = userTeamIds.length
+    ? await MentorshipRequest.distinct("faculty", {
+        team: { $in: userTeamIds },
+        status: { $in: ["pending", "accepted"] },
+      })
+    : [];
+
   const facultyFilter = {
     verificationStatus: { $ne: "rejected" },
     $nor: [{ isRequested: true, requestedBy: { $in: userTeamIds } }],
+    ...(existingRequestedFacultyIds.length > 0
+      ? { _id: { $nin: existingRequestedFacultyIds } }
+      : {}),
   };
 
-  if (String(req.query.availableOnly) === "true") {
-    facultyFilter.isRequested = { $ne: true };
-  }
+  const availableOnly = String(req.query.availableOnly) === "true";
 
   const department = asString(req.query.department);
   if (department) {
@@ -711,22 +862,25 @@ const findMentor = asyncHandler(async (req, res) => {
 
   const candidates = await FacultyProfile.find(facultyFilter)
     .select(
-      "institution department designation qualifications expertise researchInterests subjects mentorshipAreas experience availability linkedin profileUrl isRequested verificationStatus"
+      "institution department designation qualifications expertise researchInterests subjects mentorshipAreas experience availability maxTeams linkedin profileUrl verificationStatus"
     )
-    .sort({ isRequested: 1, experience: -1 })
+    .sort({ experience: -1 })
     .limit(200)
     .lean();
 
   const candidateIds = candidates.map((f) => f._id);
-  const baseProfiles = await Profile.find({
-    $or: [
-      { roleProfile: { $in: candidateIds }, roleProfileModel: ROLE_PROFILE_MODEL.faculty },
-      { faculty_profile: { $in: candidateIds } },
-    ],
-  })
-    .select("user roleProfile faculty_profile profilePhoto bio name")
-    .populate("user", "username fullname isActive")
-    .lean();
+  const [baseProfiles, activeCountMap] = await Promise.all([
+    Profile.find({
+      $or: [
+        { roleProfile: { $in: candidateIds }, roleProfileModel: ROLE_PROFILE_MODEL.faculty },
+        { faculty_profile: { $in: candidateIds } },
+      ],
+    })
+      .select("user roleProfile faculty_profile profilePhoto bio name")
+      .populate("user", "username fullname isActive")
+      .lean(),
+    getActiveTeamCountMapForFaculties(candidateIds),
+  ]);
 
   const profileByFaculty = new Map(
     baseProfiles.map((p) => [String(p.roleProfile || p.faculty_profile), p])
@@ -736,7 +890,13 @@ const findMentor = asyncHandler(async (req, res) => {
   const rankedAll = candidates
     .filter((f) => {
       const bp = profileByFaculty.get(String(f._id));
-      return !bp?.user || bp.user.isActive !== false;
+      if (bp?.user && bp.user.isActive === false) return false;
+      if (availableOnly) {
+        const activeCount = activeCountMap.get(String(f._id))?.size || 0;
+        const maxTeams = getFacultyMaxTeams(f);
+        return activeCount < maxTeams;
+      }
+      return true;
     })
     .map((f) => {
       const matchedOn = new Set();
@@ -754,10 +914,15 @@ const findMentor = asyncHandler(async (req, res) => {
       const user = bp?.user
         ? { _id: bp.user._id, username: bp.user.username, fullname: bp.user.fullname }
         : null;
-      const { isRequested, ...rest } = f;
+      const activeTeamCount = activeCountMap.get(String(f._id))?.size || 0;
+      const maxTeams = getFacultyMaxTeams(f);
+      const remainingCapacity = Math.max(0, maxTeams - activeTeamCount);
       return {
-        ...rest,
-        isAvailableForMentoring: !isRequested,
+        ...f,
+        maxTeams,
+        activeTeamCount,
+        remainingCapacity,
+        isAvailableForMentoring: remainingCapacity > 0,
         matchScore,
         matchedOn: [...matchedOn],
         profilePhoto: bp?.profilePhoto ?? null,
@@ -811,17 +976,16 @@ const sendMentorRequest = asyncHandler(async (req, res) => {
     throw new ApiError(404, "Team not found");
   }
 
-  const teamAlreadyRequested = await FacultyProfile.exists({
-    requestedBy: team._id,
-    isRequested: true,
-  });
+  const teamAlreadyRequested = await getTeamMentorshipRecord(team._id);
   if (teamAlreadyRequested) {
     throw new ApiError(409, "Your team already has a pending or accepted mentor request");
   }
 
   const baseProfile = await Profile.findOne({
-    roleProfile: facultyId,
-    roleProfileModel: ROLE_PROFILE_MODEL.faculty,
+    $or: [
+      { roleProfile: facultyId, roleProfileModel: ROLE_PROFILE_MODEL.faculty },
+      { faculty_profile: facultyId },
+    ],
   })
     .select("user")
     .populate("user", "isActive")
@@ -831,29 +995,41 @@ const sendMentorRequest = asyncHandler(async (req, res) => {
     throw new ApiError(404, "Mentor not found");
   }
 
-  const faculty = await FacultyProfile.findOneAndUpdate(
-    {
-      _id: facultyId,
-      verificationStatus: { $ne: "rejected" },
-      isRequested: { $ne: true },
-    },
-    {
-      $set: {
-        isRequested: true,
-        requestedBy: team._id,
-        isRequestAccepted: false,
-      },
-    },
-    { new: true }
-  ).select("institution department designation isRequested requestedBy");
+  const faculty = await FacultyProfile.findOne({
+    _id: facultyId,
+    verificationStatus: { $ne: "rejected" },
+  })
+    .select("institution department designation maxTeams")
+    .lean();
 
   if (!faculty) {
-    const exists = await FacultyProfile.exists({ _id: facultyId, verificationStatus: { $ne: "rejected" } });
-    if (exists) {
-      throw new ApiError(409, "This mentor already has a request");
-    }
     throw new ApiError(404, "Mentor not found");
   }
+
+  const activeTeamIds = await getActiveMentorshipTeamIdsForFaculty(faculty._id);
+  const maxTeams = getFacultyMaxTeams(faculty);
+  if (activeTeamIds.length >= maxTeams) {
+    throw new ApiError(
+      409,
+      `This mentor has reached their mentorship capacity (${activeTeamIds.length}/${maxTeams} teams)`
+    );
+  }
+
+  const existingPairRequest = await MentorshipRequest.findOne({
+    faculty: faculty._id,
+    team: team._id,
+    status: { $in: ["pending", "accepted"] },
+  });
+  if (existingPairRequest) {
+    throw new ApiError(409, "Your team already has an active or pending request with this mentor");
+  }
+
+  const requestDoc = await MentorshipRequest.create({
+    faculty: faculty._id,
+    team: team._id,
+    requestedBy: req.user._id,
+    status: "pending",
+  });
 
   const facultyUserId = await getFacultyUserId(faculty._id);
   if (facultyUserId) {
@@ -872,7 +1048,7 @@ const sendMentorRequest = asyncHandler(async (req, res) => {
 
   return res
     .status(201)
-    .json(new ApiResponse(201, faculty, "Mentor request sent successfully"));
+    .json(new ApiResponse(201, requestDoc, "Mentor request sent successfully"));
 });
 
 const cancelMentorshipRequest = asyncHandler(async (req, res) => {
@@ -890,25 +1066,38 @@ const cancelMentorshipRequest = asyncHandler(async (req, res) => {
     throw new ApiError(404, "Team not found, or you are not its leader");
   }
 
-  const faculty = await FacultyProfile.findOneAndUpdate(
-    {
-      _id: facultyId,
-      requestedBy: team._id,
-      isRequested: true,
-      isRequestAccepted: false,
-    },
-    {
-      $set: { isRequested: false },
-      $unset: { requestedBy: "" },
-    },
+  const cancelledDoc = await MentorshipRequest.findOneAndUpdate(
+    { faculty: facultyId, team: team._id, status: "pending" },
+    { $set: { status: "cancelled", endedAt: new Date() } },
     { new: true }
-  ).select("institution department designation isRequested");
+  );
 
-  if (!faculty) {
-    throw new ApiError(404, "No pending request found for this faculty");
+  let targetFacultyId = cancelledDoc?.faculty;
+  let responsePayload = cancelledDoc;
+
+  if (!cancelledDoc) {
+    const faculty = await FacultyProfile.findOneAndUpdate(
+      {
+        _id: facultyId,
+        requestedBy: team._id,
+        isRequested: true,
+        isRequestAccepted: false,
+      },
+      {
+        $set: { isRequested: false },
+        $unset: { requestedBy: "" },
+      },
+      { new: true }
+    ).select("institution department designation isRequested");
+
+    if (!faculty) {
+      throw new ApiError(404, "No pending request found for this faculty");
+    }
+    targetFacultyId = faculty._id;
+    responsePayload = faculty;
   }
 
-  const facultyUserId = await getFacultyUserId(faculty._id);
+  const facultyUserId = await getFacultyUserId(targetFacultyId);
   if (facultyUserId) {
     await notifyUsers({
       recipientIds: [facultyUserId],
@@ -925,7 +1114,7 @@ const cancelMentorshipRequest = asyncHandler(async (req, res) => {
 
   return res
     .status(200)
-    .json(new ApiResponse(200, faculty, "Mentorship request cancelled successfully"));
+    .json(new ApiResponse(200, responsePayload, "Mentorship request cancelled successfully"));
 });
 
 const removeTeamMentor = asyncHandler(async (req, res) => {
@@ -943,24 +1132,35 @@ const removeTeamMentor = asyncHandler(async (req, res) => {
     throw new ApiError(404, "Team not found, or you are not its leader");
   }
 
-  const faculty = await FacultyProfile.findOneAndUpdate(
-    {
-      requestedBy: team._id,
-      isRequested: true,
-      isRequestAccepted: true,
-    },
-    {
-      $set: { isRequested: false, isRequestAccepted: false },
-      $unset: { requestedBy: "" },
-    },
+  const endedDoc = await MentorshipRequest.findOneAndUpdate(
+    { team: team._id, status: "accepted" },
+    { $set: { status: "ended", endedAt: new Date() } },
     { new: true }
-  ).select("_id institution department designation");
+  );
 
-  if (!faculty) {
-    throw new ApiError(404, "No active mentor found for this team");
+  let targetFacultyId = endedDoc?.faculty;
+
+  if (!endedDoc) {
+    const faculty = await FacultyProfile.findOneAndUpdate(
+      {
+        requestedBy: team._id,
+        isRequested: true,
+        isRequestAccepted: true,
+      },
+      {
+        $set: { isRequested: false, isRequestAccepted: false },
+        $unset: { requestedBy: "" },
+      },
+      { new: true }
+    ).select("_id institution department designation");
+
+    if (!faculty) {
+      throw new ApiError(404, "No active mentor found for this team");
+    }
+    targetFacultyId = faculty._id;
   }
 
-  const facultyUserId = await getFacultyUserId(faculty._id);
+  const facultyUserId = await getFacultyUserId(targetFacultyId);
   if (facultyUserId) {
     await notifyUsers({
       recipientIds: [facultyUserId],
@@ -977,7 +1177,7 @@ const removeTeamMentor = asyncHandler(async (req, res) => {
 
   return res
     .status(200)
-    .json(new ApiResponse(200, { teamId: team._id, facultyId: faculty._id }, "Team mentor removed successfully"));
+    .json(new ApiResponse(200, { teamId: team._id, facultyId: targetFacultyId }, "Team mentor removed successfully"));
 });
 
 const getTeamMentor = asyncHandler(async (req, res) => {
@@ -999,14 +1199,28 @@ const getTeamMentor = asyncHandler(async (req, res) => {
     throw new ApiError(404, "Team not found");
   }
 
-  const faculty = await FacultyProfile.findOne({
-    requestedBy: team._id,
-    isRequested: true,
-  })
-    .select(
-      "institution department designation expertise mentorshipAreas isRequested isRequestAccepted updatedAt"
-    )
-    .lean();
+  const record = await getTeamMentorshipRecord(team._id);
+  if (!record || !record.facultyId) {
+    return res
+      .status(200)
+      .json(new ApiResponse(200, { status: "none", mentor: null }, "No mentor assigned or requested"));
+  }
+
+  const [faculty, baseProfile, activeTeamIds] = await Promise.all([
+    FacultyProfile.findById(record.facultyId)
+      .select("institution department designation expertise mentorshipAreas maxTeams updatedAt")
+      .lean(),
+    Profile.findOne({
+      $or: [
+        { roleProfile: record.facultyId, roleProfileModel: ROLE_PROFILE_MODEL.faculty },
+        { faculty_profile: record.facultyId },
+      ],
+    })
+      .select("user profilePhoto bio")
+      .populate("user", "fullname username email")
+      .lean(),
+    getActiveMentorshipTeamIdsForFaculty(record.facultyId),
+  ]);
 
   if (!faculty) {
     return res
@@ -1014,22 +1228,23 @@ const getTeamMentor = asyncHandler(async (req, res) => {
       .json(new ApiResponse(200, { status: "none", mentor: null }, "No mentor assigned or requested"));
   }
 
-  const baseProfile = await Profile.findOne({
-    $or: [
-      { roleProfile: faculty._id, roleProfileModel: ROLE_PROFILE_MODEL.faculty },
-      { faculty_profile: faculty._id },
-    ],
-  })
-    .select("user profilePhoto")
-    .populate("user", "fullname username email")
-    .lean();
+  const maxTeams = getFacultyMaxTeams(faculty);
+  const activeTeamCount = activeTeamIds.length;
 
   return res.status(200).json(
     new ApiResponse(
       200,
       {
-        status: faculty.isRequestAccepted ? "accepted" : "pending",
-        mentor: { ...faculty, user: baseProfile?.user ?? null },
+        status: record.status,
+        mentor: {
+          ...faculty,
+          maxTeams,
+          activeTeamCount,
+          remainingCapacity: Math.max(0, maxTeams - activeTeamCount),
+          profilePhoto: baseProfile?.profilePhoto ?? null,
+          bio: baseProfile?.bio ?? null,
+          user: baseProfile?.user ?? null,
+        },
       },
       "Team mentor status fetched successfully"
     )
@@ -1051,7 +1266,7 @@ const viewFacultyProfile = asyncHandler(async (req, res) => {
     verificationStatus: { $ne: "rejected" },
   })
     .select(
-      "institution department designation qualifications expertise researchInterests subjects mentorshipAreas experience availability linkedin profileUrl isRequested verificationStatus"
+      "institution department designation qualifications expertise researchInterests subjects mentorshipAreas experience availability maxTeams linkedin profileUrl verificationStatus"
     )
     .lean();
 
@@ -1059,17 +1274,28 @@ const viewFacultyProfile = asyncHandler(async (req, res) => {
     throw new ApiError(404, "Faculty not found");
   }
 
-  const baseProfile = await Profile.findOne({
-    roleProfile: faculty._id,
-    roleProfileModel: ROLE_PROFILE_MODEL.faculty,
-  })
-    .select("user profilePhoto bio name")
-    .populate("user", "username fullname isActive")
-    .lean();
+  const [baseProfile, activeTeamIds] = await Promise.all([
+    Profile.findOne({
+      $or: [
+        { roleProfile: faculty._id, roleProfileModel: ROLE_PROFILE_MODEL.faculty },
+        { faculty_profile: faculty._id },
+      ],
+    })
+      .select("user profilePhoto bio name")
+      .populate("user", "username fullname isActive")
+      .lean(),
+    getActiveMentorshipTeamIdsForFaculty(faculty._id),
+  ]);
 
   if (baseProfile?.user && baseProfile.user.isActive === false) {
     throw new ApiError(404, "Faculty not found");
   }
+
+  const mentoredTeams = activeTeamIds.length
+    ? await Team.find({ _id: { $in: activeTeamIds } })
+        .select("name description maxMembers")
+        .lean()
+    : [];
 
   const user = baseProfile?.user
     ? {
@@ -1079,17 +1305,23 @@ const viewFacultyProfile = asyncHandler(async (req, res) => {
       }
     : null;
 
-  const { isRequested, ...details } = faculty;
+  const maxTeams = getFacultyMaxTeams(faculty);
+  const activeTeamCount = activeTeamIds.length;
+  const remainingCapacity = Math.max(0, maxTeams - activeTeamCount);
 
   return res.status(200).json(
     new ApiResponse(
       200,
       {
-        ...details,
+        ...faculty,
+        maxTeams,
+        activeTeamCount,
+        remainingCapacity,
+        mentoredTeams,
         profilePhoto: baseProfile?.profilePhoto ?? null,
         bio: baseProfile?.bio ?? null,
         user,
-        isAvailableForMentoring: !isRequested,
+        isAvailableForMentoring: remainingCapacity > 0,
       },
       "Faculty profile fetched successfully"
     )

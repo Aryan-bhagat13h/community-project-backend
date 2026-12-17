@@ -7,6 +7,7 @@ import { PrototypeReview } from "../models/prototype-review.models.js";
 import { Profile } from "../models/profile.models.js";
 import { FacultyProfile } from "../models/faculty-profile.models.js";
 import { updateProjectLifecycle } from "../utils/project-lifecycle.js";
+import { getMentoredTeamIdsForUser } from "../utils/mentorship.service.js";
 import { notifyUsers, getTeamRecipientIds } from "../utils/notification.service.js";
 
 
@@ -91,21 +92,7 @@ const composeFeedback = (feedback, changes) => {
 const currentRound = (prototype) =>
   Math.max(prototype.statusHistory.filter((h) => h.status === "submitted").length, 1);
 
-const getMentoredTeamIds = async (userId) => {
-  const profile = await Profile.findOne({
-    user: userId,
-    roleProfileModel: "FacultyProfile",
-  }).select("roleProfile");
-  if (!profile?.roleProfile) return [];
-
-  const faculty = await FacultyProfile.findOne({
-    _id: profile.roleProfile,
-    isRequested: true,
-    isRequestAccepted: true,
-  }).select("requestedBy");
-
-  return faculty?.requestedBy ? [faculty.requestedBy] : [];
-};
+const getMentoredTeamIds = (userId) => getMentoredTeamIdsForUser(userId);
 
 const reviewerScope = async (userId) => {
   const teamIds = await getMentoredTeamIds(userId);
