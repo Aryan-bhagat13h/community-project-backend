@@ -238,7 +238,18 @@ const problemSchema = new Schema(
     },
     adoptedAt: { 
       type: Date 
-    }
+    },
+    aiVerification: {
+      reviewed: { type: Boolean, default: false },
+      decision: {
+        type: String,
+        enum: ["pending", "under_review", "verified", "rejected", "needs_revision"],
+      },
+      confidence: { type: Number, min: 0, max: 100 },
+      reason: { type: String, trim: true, maxlength: 500 },
+      model: { type: String, trim: true },
+      reviewedAt: { type: Date },
+    },
   },
   { timestamps: true }
 );

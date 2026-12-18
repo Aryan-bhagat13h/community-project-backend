@@ -5,6 +5,10 @@ import { ApiResponse } from "../utils/api-response.js";
 import { ApiError } from "../utils/api-error.js";
 import { recordAuditLog } from "../utils/audit-log.service.js";
 import { notifyUsers } from "../utils/notification.service.js";
+import {
+  verifyProblemWithAI,
+  autoVerifyPendingProblems,
+} from "../utils/problem-verification.service.js";
 
 const VERIFICATION_STATUSES = [
   "pending",
@@ -268,4 +272,53 @@ const setSeverityUrgency = asyncHandler(async (req, res) => {
     .json(new ApiResponse(200, problem, "Severity and urgency set successfully"));
 });
 
-export { updateVerificationStatus, rejectProblem, getAllProblems, setSeverityUrgency };
+const autoVerifyProblem = asyncHandler(async (req, res) => {
+  if (!req.user?._id) {
+    throw new ApiError(401, "Unauthorised access");
+  }
+
+  const { problemId } = req.params;
+  if (!mongoose.Types.ObjectId.isValid(problemId)) {
+    throw new ApiError(400, "Invalid problem id");
+  }
+
+  const problem = await Problem.findOne({ _id: problemId, isDeleted: false });
+  if (!problem) {
+    throw new ApiError(404, "Problem not found");
+  }
+
+  const outcome = await verifyProblemWithAI(problem, { actorId: req.user._id, req });
+  if (!outcome.applied) {
+    throw new ApiError(502, outcome.message || "AI verification could not be completed");
+  }
+
+  return res
+    .status(200)
+    .json(new ApiResponse(200, outcome.problem, "Problem evaluated by AI verification"));
+});
+
+const autoVerifyPendingBatch = asyncHandler(async (req, res) => {
+  if (!req.user?._id) {
+    throw new ApiError(401, "Unauthorised access");
+  }
+
+  const limit = parsePositiveInt(req.body?.limit ?? req.query?.limit, 10, 25);
+  const summary = await autoVerifyPendingProblems({
+    actorId: req.user._id,
+    req,
+    limit,
+  });
+
+  return res
+    .status(200)
+    .json(new ApiResponse(200, summary, "Pending problems processed with AI verification"));
+});
+
+export {
+  updateVerificationStatus,
+  rejectProblem,
+  getAllProblems,
+  setSeverityUrgency,
+  autoVerifyProblem,
+  autoVerifyPendingBatch,
+};

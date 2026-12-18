@@ -143,7 +143,7 @@ const saveFinalEvaluation = async (req, res, decision, message) => {
       senderId: req.user._id,
       type: finalNotifMap[decision].type,
       title: `Final Report ${finalNotifMap[decision].label}`,
-      message: `Final report "${updated.title}" has been marked: ${finalNotifMap[decision].label} (Grade: ${evaluation.grade}).${evaluation.feedback ? ` Feedback: ${evaluation.feedback}` : ""}`,
+      message: `Final report "${updated.title}" has been marked: ${finalNotifMap[decision].label}${evaluation.grade ? ` (Grade: ${evaluation.grade})` : ""}.${evaluation.feedback ? ` Feedback: ${evaluation.feedback}` : ""}`,
       relatedModel: "FinalReport",
       relatedId: updated._id,
       sendEmail: true,

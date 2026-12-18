@@ -7,7 +7,8 @@ import {
   adoptProblem, abandonProblem,
   createProject, getMyProjects, getProject, updateProject, deleteProject,
   findMentor, sendMentorRequest, cancelMentorshipRequest, removeTeamMentor, getTeamMentor,
-  viewFacultyProfile, shareProjectProgress, findStudents, viewStudentProfile
+  viewFacultyProfile, shareProjectProgress, findStudents, viewStudentProfile,
+  getProblemRecommendations, submitRecommendationFeedback
 } from '../controllers/student.controller.js';
 import { verifyJwt } from '../middlewares/auth.middlerware.js';
 import { restrictedToStudent } from "../middlewares/role.middleware.js";
@@ -23,8 +24,10 @@ router.patch("/me", updateStudentProfile);
 router.get("/directory", findStudents);
 router.get("/directory/:studentUserId", viewStudentProfile);
 
-// Student Problem Browsing & Saving
+// Student Problem Browsing, Saving & AI Recommendations
 router.get("/problems", browseProblems);
+router.get("/problems/recommendations", getProblemRecommendations);
+router.post("/problems/:problemId/recommendation-feedback", submitRecommendationFeedback);
 router.get("/problems/saved", getSavedProblems);
 router.post("/problems/:problemId/save", savedProblem);
 router.delete("/problems/:problemId/save", unsaveProblem);

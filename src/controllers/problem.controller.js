@@ -5,6 +5,7 @@ import { ApiError } from '../utils/api-error.js';
 import { ApiResponse } from '../utils/api-response.js';
 import { uploadOnCloudinary } from '../utils/cloudinary.js';
 import { Project } from "../models/project.models.js";
+import { verifyProblemWithAI } from "../utils/problem-verification.service.js";
 
 const toBoolean = (v, field) => {
   if (typeof v === "boolean") return v;
@@ -181,9 +182,19 @@ const registerProblem = asyncHandler(async (req, res) => {
     throw err;
   }
 
+  let finalProblem = problem;
+  const shouldAutoVerify =
+    process.env.NODE_ENV !== "test" || process.env.ENABLE_AI_AUTO_VERIFY_IN_TEST === "true";
+  if (shouldAutoVerify) {
+    const aiOutcome = await verifyProblemWithAI(problem, { req }).catch(() => null);
+    if (aiOutcome?.applied && aiOutcome.problem) {
+      finalProblem = aiOutcome.problem;
+    }
+  }
+
   return res
     .status(201)
-    .json(new ApiResponse(201, problem, "Problem registered successfully"));
+    .json(new ApiResponse(201, finalProblem, "Problem registered successfully"));
 });
 
 const updateProblem = asyncHandler(async (req, res) => {
@@ -295,9 +306,19 @@ const updateProblem = asyncHandler(async (req, res) => {
     throw new ApiError(404, "Problem not found");
   }
 
+  let finalProblem = problem;
+  const shouldAutoVerify =
+    process.env.NODE_ENV !== "test" || process.env.ENABLE_AI_AUTO_VERIFY_IN_TEST === "true";
+  if (existing.verificationStatus === "needs_revision" && shouldAutoVerify) {
+    const aiOutcome = await verifyProblemWithAI(problem, { req }).catch(() => null);
+    if (aiOutcome?.applied && aiOutcome.problem) {
+      finalProblem = aiOutcome.problem;
+    }
+  }
+
   return res
     .status(200)
-    .json(new ApiResponse(200, problem, "Problem updated successfully"));
+    .json(new ApiResponse(200, finalProblem, "Problem updated successfully"));
 });
 
 const deleteProblem = asyncHandler(async (req, res) => {

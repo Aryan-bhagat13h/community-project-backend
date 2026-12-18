@@ -4,10 +4,18 @@ const DECISIONS = ["approved", "changes_requested", "rejected"];
 
 const score = {
   type: Number,
-  required: true,
+  required: [
+    function () {
+      return this.decision === "approved";
+    },
+    "All evaluation scores are required when approving a test report",
+  ],
   min: 1,
   max: 5,
-  validate: { validator: Number.isInteger, message: "Scores must be whole numbers from 1 to 5" },
+  validate: {
+    validator: (v) => v === undefined || v === null || Number.isInteger(v),
+    message: "Scores must be whole numbers from 1 to 5",
+  },
 };
 
 const textList = (maxItems) => ({

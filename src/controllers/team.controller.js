@@ -53,12 +53,18 @@ const addMembers = asyncHandler(async (req, res) => {
     throw new ApiError(400, "Invalid team id");
   }
 
-  const { userIds } = req.body ?? {};
-  if (!Array.isArray(userIds) || userIds.length === 0) {
-    throw new ApiError(400, "userIds must be a non-empty array");
-  }
-  if (userIds.some((id) => !mongoose.Types.ObjectId.isValid(id))) {
-    throw new ApiError(400, "userIds contains an invalid id");
+  const { userIds, identifiers } = req.body ?? {};
+  const rawInputs = Array.isArray(userIds)
+    ? userIds
+    : Array.isArray(identifiers)
+      ? identifiers
+      : typeof req.body?.identifier === "string"
+        ? [req.body.identifier]
+        : [];
+
+  const cleanedInputs = rawInputs.map((v) => String(v || "").trim()).filter(Boolean);
+  if (cleanedInputs.length === 0) {
+    throw new ApiError(400, "Provide a valid User ID, username, or email to add");
   }
 
   const team = await Team.findOne({ _id: teamId, leader: req.user._id });
@@ -66,8 +72,26 @@ const addMembers = asyncHandler(async (req, res) => {
     throw new ApiError(404, "Team not found");
   }
 
+  const resolvedIds = [];
+  for (const raw of cleanedInputs) {
+    if (mongoose.Types.ObjectId.isValid(raw)) {
+      resolvedIds.push(raw);
+      continue;
+    }
+    const normalized = raw.replace(/^@/, "").toLowerCase();
+    const matchedUser = await User.findOne({
+      $or: [{ username: normalized }, { email: normalized }],
+    })
+      .select("_id")
+      .lean();
+    if (!matchedUser) {
+      throw new ApiError(404, `No user found matching "${raw}"`);
+    }
+    resolvedIds.push(String(matchedUser._id));
+  }
+
   const existing = new Set(team.teamMembers.map(String));
-  const newIds = [...new Set(userIds.map(String))].filter((id) => !existing.has(id));
+  const newIds = [...new Set(resolvedIds.map(String))].filter((id) => !existing.has(id));
 
   if (newIds.length === 0) {
     throw new ApiError(409, "All of these users are already members");
@@ -86,14 +110,14 @@ const addMembers = asyncHandler(async (req, res) => {
   const updatedTeam = await Team.findOneAndUpdate(
     {
       _id: teamId,
-      teamMembers: req.user._id,
+      leader: req.user._id,
       $expr: {
         $lte: [{ $add: [{ $size: "$teamMembers" }, newIds.length] }, "$maxMembers"],
       },
     },
     { $addToSet: { teamMembers: { $each: newIds } } },
     { new: true }
-  ).populate("teamMembers", "username fullname");
+  ).populate("teamMembers", "username fullname email");
 
   if (!updatedTeam) {
     throw new ApiError(409, "Team no longer has enough free slots");

@@ -9,6 +9,8 @@ import {
   updateVerificationStatus,
   rejectProblem,
   setSeverityUrgency,
+  autoVerifyProblem,
+  autoVerifyPendingBatch,
 } from "../controllers/admin-problem-controller.js";
 import {
   listUsers,
@@ -40,6 +42,8 @@ router.patch("/:userId/type", changeAdminType);
 
 // Admin Problem Moderation
 router.get("/problems", getAllProblems);
+router.post("/problems/auto-verify", autoVerifyPendingBatch);
+router.post("/problems/:problemId/auto-verify", autoVerifyProblem);
 router.patch("/problems/:problemId/status", updateVerificationStatus);
 router.patch("/problems/:problemId/reject", rejectProblem);
 router.patch("/problems/:problemId/severity-urgency", setSeverityUrgency);

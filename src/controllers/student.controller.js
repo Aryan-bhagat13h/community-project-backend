@@ -24,6 +24,11 @@ import {
   getFacultyUserId,
   getTeamMentorUserId,
 } from "../utils/notification.service.js";
+import {
+  getRecommendationsForStudent,
+  recordRecommendationFeedback,
+} from "../utils/recommendation.service.js";
+import { RECOMMENDATION_FEEDBACK_TYPES } from "../models/recommendation-feedback.models.js";
 
 const browseProblems = asyncHandler(async (req, res) => {
   if (!req.user?._id) {
@@ -1674,4 +1679,65 @@ const viewStudentProfile = asyncHandler(async (req, res) => {
   );
 });
 
-export {browseProblems, savedProblem, unsaveProblem, getSavedProblems, adoptProblem, abandonProblem, createProject, getMyProjects, getProject, updateProject, deleteProject, findMentor, sendMentorRequest, cancelMentorshipRequest, removeTeamMentor, getTeamMentor, viewFacultyProfile, shareProjectProgress, findStudents, viewStudentProfile};
+const getProblemRecommendations = asyncHandler(async (req, res) => {
+  if (!req.user?._id) {
+    throw new ApiError(401, "Unauthorised access");
+  }
+
+  const rawLimit = req.query.limit !== undefined ? Number(req.query.limit) : 5;
+  if (!Number.isInteger(rawLimit) || rawLimit < 1 || rawLimit > 15) {
+    throw new ApiError(400, "limit must be an integer between 1 and 15");
+  }
+
+  const forceRefresh = String(req.query.refresh).toLowerCase() === "true";
+
+  const result = await getRecommendationsForStudent(req.user._id, {
+    limit: rawLimit,
+    forceRefresh,
+  });
+
+  return res.status(200).json(
+    new ApiResponse(
+      200,
+      {
+        recommendations: result.recommendations,
+        meta: result.meta,
+      },
+      result.message
+    )
+  );
+});
+
+const submitRecommendationFeedback = asyncHandler(async (req, res) => {
+  if (!req.user?._id) {
+    throw new ApiError(401, "Unauthorised access");
+  }
+
+  const { problemId } = req.params;
+  if (!mongoose.Types.ObjectId.isValid(problemId)) {
+    throw new ApiError(400, "Invalid problem id");
+  }
+
+  const { feedback } = req.body ?? {};
+  const allowed = [...RECOMMENDATION_FEEDBACK_TYPES, "clear"];
+  if (!allowed.includes(feedback)) {
+    throw new ApiError(400, `feedback must be one of: ${allowed.join(", ")}`);
+  }
+
+  const result = await recordRecommendationFeedback(req.user._id, problemId, feedback);
+  if (!result) {
+    throw new ApiError(404, "Problem not found");
+  }
+
+  return res.status(200).json(
+    new ApiResponse(
+      200,
+      { problemId, feedback: result.feedback || null },
+      feedback === "clear"
+        ? "Recommendation feedback cleared"
+        : "Recommendation feedback saved"
+    )
+  );
+});
+
+export {browseProblems, savedProblem, unsaveProblem, getSavedProblems, adoptProblem, abandonProblem, createProject, getMyProjects, getProject, updateProject, deleteProject, findMentor, sendMentorRequest, cancelMentorshipRequest, removeTeamMentor, getTeamMentor, viewFacultyProfile, shareProjectProgress, findStudents, viewStudentProfile, getProblemRecommendations, submitRecommendationFeedback};
