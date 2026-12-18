@@ -22,6 +22,7 @@ import prototypeRouter from "./routes/prototype.routes.js";
 import prototypeFacultyRouter from "./routes/prototype-faculty.routes.js";
 import prototypeAdminRouter from "./routes/prototype-admin.routes.js";
 const app = express();
+app.set("trust proxy", 1);
 
 app.use(cors({
   origin: process.env.ORIGIN_CORS,

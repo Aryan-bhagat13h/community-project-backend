@@ -4,10 +4,13 @@ import { ApiError } from "../utils/api-error.js";
 import { ApiResponse } from "../utils/api-response.js";
 import { User, hashToken } from '../models/user.models.js'
 
+const isProduction =
+  process.env.NODE_ENV === "production" || Boolean(process.env.RENDER);
+
 const cookieOptions = {
   httpOnly: true,
-  secure: process.env.NODE_ENV === "production",
-  sameSite: "lax",
+  secure: isProduction,
+  sameSite: isProduction ? "none" : "lax",
 };
 
 const generateAccessAndRefreshToken = async (userId) => {
