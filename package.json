@@ -32,7 +32,8 @@
     "mongoose": "^9.10.3",
     "multer": "^2.4.0",
     "nodemailer": "^10.0.12",
-    "nodemon": "^3.1.14"
+    "nodemon": "^3.1.14",
+    "socket.io": "^4.8.4"
   },
   "devDependencies": {
     "mongodb-memory-server": "^11.3.0",

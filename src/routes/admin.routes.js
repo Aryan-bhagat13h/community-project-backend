@@ -28,6 +28,12 @@ import {
   getPlatformAnalytics,
   getAuditLogs,
   getActivityHistory,
+  getAIUsageSummary,
+  listDuplicateRelationships,
+  reviewDuplicateRelationship,
+  triggerEmbeddingBackfill,
+  getDiscoveryStats,
+  evaluateRecommendations,
 } from "../controllers/admin-platform.controller.js";
 import { verifyJwt } from "../middlewares/auth.middlerware.js";
 import { restrictedToAdmin } from "../middlewares/role.middleware.js";
@@ -72,5 +78,13 @@ router.get("/dashboard/analytics", getPlatformAnalytics);
 // Audit Logs & Activity History
 router.get("/audit-logs", getAuditLogs);
 router.get("/activity", getActivityHistory);
+
+// AI Usage, Semantic Discovery & Duplicate Review
+router.get("/ai-usage", getAIUsageSummary);
+router.get("/discovery/stats", getDiscoveryStats);
+router.get("/problems/duplicates", listDuplicateRelationships);
+router.patch("/problems/duplicates/:relationshipId", reviewDuplicateRelationship);
+router.post("/problems/embeddings/backfill", triggerEmbeddingBackfill);
+router.post("/recommendations/evaluate", evaluateRecommendations);
 
 export default router;

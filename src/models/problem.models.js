@@ -154,6 +154,19 @@ const problemSchema = new Schema(
       default: "low",
     },
     skills: stringList(), // AI assessed
+    departments: stringList(), // Cross-department associations
+    tags: stringList(), // Search & classification tags
+    technologies: stringList(), // Suggested / required technologies
+    aiClassification: {
+      suggestedCategory: { type: String, trim: true },
+      suggestedDepartments: stringList(),
+      suggestedSkills: stringList(),
+      suggestedTechnologies: stringList(),
+      suggestedTags: stringList(),
+      source: { type: String, enum: ["rules", "gemini", "hybrid"], default: "rules" },
+      model: { type: String, trim: true },
+      classifiedAt: { type: Date },
+    },
     verificationStatus: {
       type: String,
       required: true,
@@ -239,6 +252,25 @@ const problemSchema = new Schema(
     adoptedAt: { 
       type: Date 
     },
+    adoptions: [
+      {
+        _id: false,
+        user: {
+          type: Schema.Types.ObjectId,
+          ref: "User",
+          required: true,
+        },
+        adoptedAt: {
+          type: Date,
+          default: Date.now,
+        },
+      },
+    ],
+    resolutionStatus: {
+      type: String,
+      enum: ["open", "in_progress", "solution_proposed", "resolved"],
+      default: "open",
+    },
     aiVerification: {
       reviewed: { type: Boolean, default: false },
       decision: {
@@ -257,6 +289,12 @@ const problemSchema = new Schema(
 // Geo queries 
 problemSchema.index({ location: "2dsphere" });
 problemSchema.index({ verificationStatus: 1, isDeleted: 1, createdAt: -1 });
+problemSchema.index({ verificationStatus: 1, isDeleted: 1, isRejected: 1, createdAt: -1 });
+problemSchema.index({ verificationStatus: 1, isDeleted: 1, isRejected: 1, approxNoPeopleAffected: -1 });
 problemSchema.index({ skills: 1 });
+problemSchema.index({ departments: 1 });
+problemSchema.index({ tags: 1 });
+problemSchema.index({ category: 1, verificationStatus: 1 });
+problemSchema.index({ "adoptions.user": 1 });
 
 export const Problem = mongoose.model("Problem", problemSchema);

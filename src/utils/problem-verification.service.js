@@ -3,6 +3,7 @@ import { generateGeminiJson } from "./gemini.service.js";
 import { recordAuditLog } from "./audit-log.service.js";
 import { notifyUsers } from "./notification.service.js";
 import { invalidateRecommendationCache } from "./recommendation.service.js";
+import { syncProblemToKnowledgeGraph } from "./knowledge-graph.service.js";
 
 const AUTO_VERIFY_CONFIDENCE_THRESHOLD = 70;
 
@@ -31,6 +32,14 @@ function cleanSkills(arr) {
   return [...new Set(arr.map((s) => String(s || "").trim()).filter(Boolean))].slice(0, 8);
 }
 
+function truncateList(arr, maxItems = 4, maxLen = 240) {
+  if (!Array.isArray(arr)) return [];
+  return arr
+    .slice(0, maxItems)
+    .map((item) => String(item || "").trim().slice(0, maxLen))
+    .filter(Boolean);
+}
+
 /**
  * Evaluate a submitted Problem using Gemini AI and automatically update
  * verificationStatus, severity, urgency, and assessed skills when confidence >= 70.
@@ -42,36 +51,39 @@ export async function verifyProblemWithAI(problemDoc, { actorId, req = null } = 
   }
 
   const promptPayload = {
-    title: problemDoc.title,
-    description: problemDoc.description || [],
+    title: String(problemDoc.title || "").slice(0, 120),
+    description: truncateList(problemDoc.description, 4, 300),
     category: problemDoc.category,
-    subCategory: problemDoc.subCategory || [],
+    subCategory: truncateList(problemDoc.subCategory, 5, 60),
     problemType: problemDoc.problemType,
-    currentSituation: problemDoc.currentSituation || [],
-    expectedOutcome: problemDoc.expectedOutcome || [],
+    currentSituation: truncateList(problemDoc.currentSituation, 3, 220),
+    expectedOutcome: truncateList(problemDoc.expectedOutcome, 3, 220),
     locationType: problemDoc.locationType,
     isPopulationAffected: Boolean(problemDoc.isPopulationAffected),
     approxNoPeopleAffected: problemDoc.approxNoPeopleAffected || 0,
-    affectedGroups: problemDoc.affectedGroups || [],
-    impact: problemDoc.impact || {},
+    affectedGroups: truncateList(problemDoc.affectedGroups, 6, 40),
+    impact: {
+      areas: truncateList(problemDoc.impact?.areas, 5, 40),
+      description: String(problemDoc.impact?.description || "").slice(0, 260),
+    },
     hasPhotoEvidence: Boolean(problemDoc.problemPhoto),
     hasVideoEvidence: Boolean(problemDoc.problemVideo),
   };
 
   const systemInstruction =
-    "You are an automated problem moderator for SolveSphere, a community problem-solving platform where real-world civic, environmental, infrastructure, health, education, and technology problems are solved by engineering students. " +
-    "Evaluate the submitted problem report for legitimacy, clarity, safety, and actionability. " +
-    "Choose decision from: 'verified' (clear, genuine, actionable community or technical problem), " +
-    "'needs_revision' (legitimate intent but vague, missing details, or unclear outcome), " +
-    "'rejected' (spam, gibberish, abusive, promotional, or completely non-actionable), " +
-    "'under_review' (ambiguous or sensitive edge case requiring human admin review). " +
-    "Assess severity ('low', 'moderate', 'high', 'critical'), urgency ('low', 'moderate', 'urgent', 'emergency'), " +
-    "up to 8 relevant technical/domain skills needed to solve it, confidence (0-100), and a concise 1-2 sentence reason.";
+    "You are an automated problem moderator for SolveSphere. " +
+    "Evaluate the problem for legitimacy, clarity, safety, and actionability. " +
+    "decision: 'verified' (clear, genuine, actionable), 'needs_revision' (vague/incomplete), 'rejected' (spam/abusive/non-actionable), or 'under_review' (ambiguous/sensitive). " +
+    "Return severity ('low'|'moderate'|'high'|'critical'), urgency ('low'|'moderate'|'urgent'|'emergency'), up to 8 technical/domain skills, confidence (0-100), and a 1-2 sentence reason.";
 
   const aiResult = await generateGeminiJson({
+    feature: "problem_verification",
+    userId: actorId || null,
+    dedupeKey: `verify:${String(problemDoc._id)}:${problemDoc.updatedAt ? new Date(problemDoc.updatedAt).getTime() : ""}`,
     systemInstruction,
     prompt: JSON.stringify(promptPayload),
     responseSchema: VERIFICATION_RESPONSE_SCHEMA,
+    maxOutputTokens: 350,
     temperature: 0.1,
   });
 
@@ -143,6 +155,7 @@ export async function verifyProblemWithAI(problemDoc, { actorId, req = null } = 
 
   if (nextStatus === "verified") {
     invalidateRecommendationCache();
+    syncProblemToKnowledgeGraph(updated._id).catch(() => {});
   }
 
   const auditActor = actorId || updated.reportedBy;

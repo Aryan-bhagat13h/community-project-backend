@@ -90,9 +90,20 @@ const markNotificationRead = asyncHandler(async (req, res) => {
     throw new ApiError(404, "Notification not found");
   }
 
+  const unreadCount = await Notification.countDocuments({
+    recipient: req.user._id,
+    isRead: false,
+  });
+
   return res
     .status(200)
-    .json(new ApiResponse(200, notification, "Notification marked as read"));
+    .json(
+      new ApiResponse(
+        200,
+        { ...notification.toObject(), unreadCount },
+        "Notification marked as read"
+      )
+    );
 });
 
 const markAllNotificationsRead = asyncHandler(async (req, res) => {
@@ -108,7 +119,7 @@ const markAllNotificationsRead = asyncHandler(async (req, res) => {
   return res.status(200).json(
     new ApiResponse(
       200,
-      { modifiedCount: result.modifiedCount },
+      { modifiedCount: result.modifiedCount, unreadCount: 0 },
       "All notifications marked as read"
     )
   );
@@ -133,9 +144,20 @@ const deleteNotification = asyncHandler(async (req, res) => {
     throw new ApiError(404, "Notification not found");
   }
 
+  const unreadCount = await Notification.countDocuments({
+    recipient: req.user._id,
+    isRead: false,
+  });
+
   return res
     .status(200)
-    .json(new ApiResponse(200, { notificationId }, "Notification deleted successfully"));
+    .json(
+      new ApiResponse(
+        200,
+        { notificationId, unreadCount },
+        "Notification deleted successfully"
+      )
+    );
 });
 
 export {

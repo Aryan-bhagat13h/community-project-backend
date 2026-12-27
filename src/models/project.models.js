@@ -73,6 +73,35 @@ const projectSchema = new Schema(
     completedAt: {
       type: Date,
     },
+    // Stage 6 Project Lineage (additive, optional)
+    parentProject: {
+      type: Schema.Types.ObjectId,
+      ref: "Project",
+      index: true,
+    },
+    rootProject: {
+      type: Schema.Types.ObjectId,
+      ref: "Project",
+      index: true,
+    },
+    continuationRequest: {
+      type: Schema.Types.ObjectId,
+      ref: "ContinuationRequest",
+    },
+    inheritedHandover: {
+      type: Schema.Types.ObjectId,
+      ref: "ProjectHandover",
+    },
+    lineageDepth: {
+      type: Number,
+      default: 0,
+      min: 0,
+    },
+    academicYear: {
+      type: String,
+      trim: true,
+      maxlength: 20,
+    },
     lifecycleHistory: [
       {
         _id: false,
@@ -106,5 +135,8 @@ projectSchema.index({ team: 1 });
 projectSchema.index({ problem: 1 });
 projectSchema.index({ team: 1, problem: 1 }, { unique: true });
 projectSchema.index({ status: 1 });
+projectSchema.index({ status: 1, createdAt: -1 });
+projectSchema.index({ createdBy: 1, createdAt: -1 });
+projectSchema.index({ problem: 1, status: 1 });
 
 export const Project = mongoose.model("Project", projectSchema);

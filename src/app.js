@@ -21,8 +21,15 @@ import notificationRouter from "./routes/notification.routes.js";
 import prototypeRouter from "./routes/prototype.routes.js";
 import prototypeFacultyRouter from "./routes/prototype-faculty.routes.js";
 import prototypeAdminRouter from "./routes/prototype-admin.routes.js";
+import recommendationRouter from "./routes/recommendation.routes.js";
+import knowledgeGraphRouter from "./routes/knowledge-graph.routes.js";
+import knowledgeMemoryRouter from "./routes/knowledge-memory.routes.js";
+import continuityRouter from "./routes/continuity.routes.js";
+import workspaceRouter from "./routes/workspace.routes.js";
+import teamFeasibilityRouter from "./routes/team-feasibility.routes.js";
+import validationRouter from "./routes/validation.routes.js";
+import researchRouter from "./routes/research.routes.js";
 const app = express();
-app.set("trust proxy", 1);
 
 app.use(cors({
   origin: process.env.ORIGIN_CORS,
@@ -38,6 +45,14 @@ app.use(cookieParser());
 app.use("/api/v1/users", userRouter);
 app.use("/api/v1/profile", profileRouter);
 app.use("/api/v1/students", studentRouter);
+app.use("/api/v1/recommendations", recommendationRouter);
+app.use("/api/v1/knowledge-graph", knowledgeGraphRouter);
+app.use("/api/v1/knowledge-memory", knowledgeMemoryRouter);
+app.use("/api/v1/continuity", continuityRouter);
+app.use("/api/v1/workspaces", workspaceRouter);
+app.use("/api/v1/team-feasibility", teamFeasibilityRouter);
+app.use("/api/v1/validation", validationRouter);
+app.use("/api/v1/research", researchRouter);
 app.use("/api/v1/faculty/test-reports", testFacultyRouter);
 app.use("/api/v1/faculty/final-reports", finalReportFacultyRouter);
 app.use("/api/v1/faculty", prototypeFacultyRouter);

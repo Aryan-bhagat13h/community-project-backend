@@ -4,6 +4,7 @@ import { ApiResponse } from "../utils/api-response.js";
 import { Profile } from '../models/profile.models.js'
 import {StudentProfile} from '../models/student-profile.models.js'
 import { ROLE_PROFILE_MODEL } from "../models/role-profile.models.js"
+import { invalidateRecommendationCache } from "../utils/recommendation.service.js";
 
 const optionalString = (v) => (v === undefined ? undefined : String(v).trim());
 
@@ -76,6 +77,8 @@ const createStudentProfile = asyncHandler(async (req, res) => {
     await StudentProfile.findByIdAndDelete(studentProfile._id);
     throw err;
   }
+
+  invalidateRecommendationCache(req.user._id);
 
   return res
     .status(201)
@@ -158,6 +161,8 @@ const updateStudentProfile = asyncHandler(async (req, res) => {
   if (!studentProfile) {
     throw new ApiError(404, "Student profile not found");
   }
+
+  invalidateRecommendationCache(req.user._id);
 
   return res
     .status(200)

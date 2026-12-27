@@ -23,14 +23,35 @@ const studentProfileSchema = new Schema(
         name: { type: String, trim: true },
         level: {
           type: String,
-          enum: ["beginner", "intermediate", "advanced"],
+          enum: ["beginner", "intermediate", "advanced", "expert"],
+          default: "intermediate",
         },
+        verificationStatus: {
+          type: String,
+          enum: ["self_reported", "project_demonstrated", "faculty_verified"],
+          default: "self_reported",
+        },
+        verifiedBy: { type: Schema.Types.ObjectId, ref: "User" },
+        verifiedAt: { type: Date },
       },
     ],
 
     interests: [String],
     researchInterests: [String],
     preferredDomains: [String],
+
+    // Stage 8 structured capability fields (all optional for backward compatibility)
+    certifications: { type: [String], default: [] },
+    researchExperience: { type: String, trim: true, maxlength: 1500 },
+    preferredRoles: { type: [String], default: [] },
+    availabilityStatus: {
+      type: String,
+      enum: ["available", "limited", "unavailable"],
+      default: "available",
+    },
+    weeklyHoursAvailable: { type: Number, min: 0, max: 60 },
+    preferredTeamSize: { type: Number, min: 2, max: 8 },
+    openToTeamInvites: { type: Boolean, default: true },
 
     github: { type: String, trim: true },
     linkedin: { type: String, trim: true },

@@ -4,18 +4,18 @@ import { ApiError } from "../utils/api-error.js";
 import { ApiResponse } from "../utils/api-response.js";
 import { User, hashToken } from '../models/user.models.js'
 
-const isProduction =
-  process.env.NODE_ENV === "production" || Boolean(process.env.RENDER);
-
 const cookieOptions = {
   httpOnly: true,
-  secure: isProduction,
-  sameSite: isProduction ? "none" : "lax",
+  secure: process.env.NODE_ENV === "production",
+  sameSite: "lax",
 };
 
-const generateAccessAndRefreshToken = async (userId) => {
+const generateAccessAndRefreshToken = async (userOrId) => {
   try {
-    const user = await User.findById(userId);
+    const user =
+      userOrId && typeof userOrId === "object" && userOrId._id
+        ? userOrId
+        : await User.findById(userOrId);
     if (!user) {
       throw new ApiError(404, "User not found");
     }
@@ -23,12 +23,14 @@ const generateAccessAndRefreshToken = async (userId) => {
     const accessToken = user.generateAccessToken();
     const refreshToken = user.generateRefreshToken();
 
-    user.refreshToken = hashToken(refreshToken); 
-    await user.save({ validateBeforeSave: false });
+    await User.updateOne(
+      { _id: user._id },
+      { $set: { refreshToken: hashToken(refreshToken) } }
+    );
 
     return { accessToken, refreshToken };
   } catch (error) {
-    if (error instanceof ApiError) throw error;  
+    if (error instanceof ApiError) throw error;
     throw new ApiError(500, "Something went wrong while generating tokens");
   }
 };
@@ -52,7 +54,9 @@ const registerUser = asyncHandler(async (req, res) => {
 
   const existedUser = await User.findOne({
     $or: [{ email: email.toLowerCase() }, { username: username.toLowerCase() }],
-  });
+  })
+    .select("_id")
+    .lean();
 
   if (existedUser) {
     throw new ApiError(409, "User with same email or username already exists");
@@ -99,9 +103,11 @@ const loginUser = asyncHandler(async (req, res) => {
     throw new ApiError(403, "Account is deactivated");
   }
 
-  const { accessToken, refreshToken } = await generateAccessAndRefreshToken(user._id);
+  const { accessToken, refreshToken } = await generateAccessAndRefreshToken(user);
 
-  const loggedInUser = await User.findById(user._id);
+  const loggedInUser = user.toObject();
+  delete loggedInUser.password;
+  delete loggedInUser.refreshToken;
   return res
     .status(200)
     .cookie("accessToken", accessToken, cookieOptions)
@@ -137,7 +143,7 @@ const refreshAccessToken = asyncHandler(async (req, res) => {
     throw new ApiError(401, "Refresh token is invalid or already used");
   }
 
-  const { accessToken, refreshToken } = await generateAccessAndRefreshToken(user._id);
+  const { accessToken, refreshToken } = await generateAccessAndRefreshToken(user);
 
   return res
     .status(200)

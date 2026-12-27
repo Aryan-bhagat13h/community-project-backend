@@ -5,6 +5,7 @@ export const PLATFORM_AUDIT_ACTIONS = [
   "problem_rejected",
   "problem_status_updated",
   "problem_severity_updated",
+  "problem_duplicate_reviewed",
   "faculty_verified",
   "faculty_rejected",
   "faculty_status_updated",

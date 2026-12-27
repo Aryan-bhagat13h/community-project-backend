@@ -28,6 +28,11 @@ import {
   getTeamMentorshipRecord,
 } from "../utils/mentorship.service.js";
 import { notifyUsers, getTeamRecipientIds, getTeamMentorUserId } from "../utils/notification.service.js";
+import { getAIUsageStats } from "../utils/gemini.service.js";
+import { ProblemEmbedding } from "../models/problem-embedding.models.js";
+import { ProblemRelationship } from "../models/problem-relationship.models.js";
+import { backfillProblemEmbeddings } from "../utils/problem-discovery.service.js";
+import { runRecommendationEvaluation } from "../utils/recommendation-evaluation.service.js";
 
 const VALID_ROLES = ["student", "faculty", "admin", "reporter"];
 const VERIFICATION_STATUSES = ["pending", "verified", "rejected"];
@@ -1073,6 +1078,178 @@ const getActivityHistory = asyncHandler(async (req, res) => {
     .json(new ApiResponse(200, { activities }, "Activity history fetched successfully"));
 });
 
+const getAIUsageSummary = asyncHandler(async (req, res) => {
+  const days = req.query.days;
+  const stats = await getAIUsageStats({ days });
+  return res
+    .status(200)
+    .json(new ApiResponse(200, stats, "AI usage statistics fetched successfully"));
+});
+
+const listDuplicateRelationships = asyncHandler(async (req, res) => {
+  const status = req.query.status ? String(req.query.status) : "pending_review";
+  const page = Math.max(parseInt(req.query.page, 10) || 1, 1);
+  const limit = Math.min(Math.max(parseInt(req.query.limit, 10) || 20, 1), 100);
+
+  const filter = { relationshipType: "potential_duplicate" };
+  if (status !== "all") {
+    filter.duplicateStatus = status;
+  }
+
+  const [items, total] = await Promise.all([
+    ProblemRelationship.find(filter)
+      .populate("sourceProblem", "title category verificationStatus createdAt reportedBy")
+      .populate("targetProblem", "title category verificationStatus createdAt reportedBy")
+      .populate("reviewedBy", "fullname username")
+      .sort({ similarityScore: -1, createdAt: -1 })
+      .skip((page - 1) * limit)
+      .limit(limit)
+      .lean(),
+    ProblemRelationship.countDocuments(filter),
+  ]);
+
+  return res.status(200).json(
+    new ApiResponse(
+      200,
+      {
+        duplicates: items,
+        pagination: { total, page, limit, totalPages: Math.ceil(total / limit) },
+      },
+      "Duplicate relationships fetched successfully"
+    )
+  );
+});
+
+const reviewDuplicateRelationship = asyncHandler(async (req, res) => {
+  const { relationshipId } = req.params;
+  if (!mongoose.isValidObjectId(relationshipId)) {
+    throw new ApiError(400, "Invalid relationship id");
+  }
+  const { duplicateStatus, reviewNote } = req.body ?? {};
+  if (!["confirmed_duplicate", "dismissed"].includes(duplicateStatus)) {
+    throw new ApiError(400, "duplicateStatus must be 'confirmed_duplicate' or 'dismissed'");
+  }
+
+  const updated = await ProblemRelationship.findByIdAndUpdate(
+    relationshipId,
+    {
+      $set: {
+        duplicateStatus,
+        reviewedBy: req.user._id,
+        reviewedAt: new Date(),
+        ...(reviewNote ? { reviewNote: String(reviewNote).trim().slice(0, 500) } : {}),
+      },
+    },
+    { new: true }
+  )
+    .populate("sourceProblem", "title category verificationStatus")
+    .populate("targetProblem", "title category verificationStatus");
+
+  if (!updated) {
+    throw new ApiError(404, "Duplicate relationship not found");
+  }
+
+  await recordAuditLog({
+    actorId: req.user._id,
+    action: "problem_duplicate_reviewed",
+    targetModel: "ProblemRelationship",
+    targetId: updated._id,
+    summary: `Duplicate candidate marked as ${duplicateStatus}`,
+    metadata: { duplicateStatus, similarityScore: updated.similarityScore },
+    req,
+  }).catch(() => {});
+
+  return res
+    .status(200)
+    .json(new ApiResponse(200, updated, "Duplicate review saved successfully"));
+});
+
+const triggerEmbeddingBackfill = asyncHandler(async (req, res) => {
+  const batchSize = req.body?.batchSize ?? req.query.batchSize ?? 10;
+  const force = Boolean(req.body?.force);
+  const summary = await backfillProblemEmbeddings({
+    batchSize,
+    force,
+    actorId: req.user._id,
+  });
+  return res
+    .status(200)
+    .json(new ApiResponse(200, summary, "Embedding backfill batch completed"));
+});
+
+const getDiscoveryStats = asyncHandler(async (req, res) => {
+  const [
+    totalActiveProblems,
+    readyEmbeddings,
+    failedEmbeddings,
+    pendingDuplicates,
+    confirmedDuplicates,
+    dismissedDuplicates,
+    relatedLinks,
+    aiStats,
+  ] = await Promise.all([
+    Problem.countDocuments({ isDeleted: false }),
+    ProblemEmbedding.countDocuments({ status: "ready" }),
+    ProblemEmbedding.countDocuments({ status: "failed" }),
+    ProblemRelationship.countDocuments({
+      relationshipType: "potential_duplicate",
+      duplicateStatus: "pending_review",
+    }),
+    ProblemRelationship.countDocuments({
+      relationshipType: "potential_duplicate",
+      duplicateStatus: "confirmed_duplicate",
+    }),
+    ProblemRelationship.countDocuments({
+      relationshipType: "potential_duplicate",
+      duplicateStatus: "dismissed",
+    }),
+    ProblemRelationship.countDocuments({
+      relationshipType: { $in: ["closely_related", "cross_domain"] },
+    }),
+    getAIUsageStats({ days: req.query.days || 7 }),
+  ]);
+
+  return res.status(200).json(
+    new ApiResponse(
+      200,
+      {
+        embeddings: {
+          totalActiveProblems,
+          readyEmbeddings,
+          failedEmbeddings,
+          coveragePercent:
+            totalActiveProblems > 0
+              ? Number(((readyEmbeddings / totalActiveProblems) * 100).toFixed(1))
+              : 0,
+        },
+        duplicates: {
+          pendingReview: pendingDuplicates,
+          confirmed: confirmedDuplicates,
+          dismissed: dismissedDuplicates,
+        },
+        relatedLinks,
+        aiUsage: aiStats,
+      },
+      "Semantic discovery statistics fetched successfully"
+    )
+  );
+});
+
+const evaluateRecommendations = asyncHandler(async (req, res) => {
+  const { dataset, kValues, experiment } = req.body ?? {};
+  if (!Array.isArray(dataset) || dataset.length === 0) {
+    throw new ApiError(400, "dataset must be a non-empty array of annotated samples");
+  }
+  const report = await runRecommendationEvaluation({
+    dataset,
+    kValues: Array.isArray(kValues) && kValues.length ? kValues : [5, 10],
+    experiment: experiment || "default",
+  });
+  return res
+    .status(200)
+    .json(new ApiResponse(200, report, "Recommendation evaluation completed"));
+});
+
 export {
   listUsers,
   getUserDetails,
@@ -1089,4 +1266,10 @@ export {
   getPlatformAnalytics,
   getAuditLogs,
   getActivityHistory,
+  getAIUsageSummary,
+  listDuplicateRelationships,
+  reviewDuplicateRelationship,
+  triggerEmbeddingBackfill,
+  getDiscoveryStats,
+  evaluateRecommendations,
 };

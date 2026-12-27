@@ -46,5 +46,6 @@ const teamSchema = new Schema(
 );
 
 teamSchema.index({ teamMembers: 1 }); // fast lookups
+teamSchema.index({ leader: 1 }); // fast leader ownership lookups
 
 export const Team = mongoose.model("Team", teamSchema);

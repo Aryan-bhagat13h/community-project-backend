@@ -1,0 +1,1320 @@
+\documentclass[12pt,a4paper,oneside]{report}
+
+% ==============================================================================
+% PACKAGES
+% ==============================================================================
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{newtxtext,newtxmath}        % Professional academic serif font
+\usepackage[scaled=0.92]{inconsolata}  % Clean monospace font for filenames & code
+\usepackage{microtype}                 % Subtle typographic refinement
+\usepackage[a4paper, left=1.15in, right=1in, top=1in, bottom=1in, headheight=15pt]{geometry}
+\usepackage{setspace}                  % Line spacing
+\usepackage{graphicx}                  % Include images
+\usepackage{xcolor}                    % Accent colors
+\usepackage[explicit]{titlesec}        % Custom chapter & section headings
+\usepackage{tocloft}                   % Dotted leaders & formatting in ToC/LoF/LoT
+\usepackage{fancyhdr}                  % Headers and footers
+\usepackage{booktabs}                  % Professional academic tables
+\usepackage{tabularx}                  % Auto-width columns in tables
+\usepackage{longtable}                 % Multi-page tables
+\usepackage{array}                     % Enhanced column formatting
+\usepackage{float}                     % Exact figure placement [H]
+\usepackage{tcolorbox}                 % Clean rectangular image placeholders & boxes
+\usepackage{listings}                  % Formatted source code listings
+\usepackage{enumitem}                  % Clean list spacing
+\usepackage{caption}                   % Styled captions
+\usepackage{needspace}                 % Prevent orphan headings
+\usepackage[hidelinks]{hyperref}       % Clickable ToC & URLs without colored boxes
+
+% ==============================================================================
+% COLOR PALETTE (Minimal Dark Navy-Blue Accents)
+% ==============================================================================
+\definecolor{navy}{RGB}{20, 45, 90}
+\definecolor{navysoft}{RGB}{45, 75, 125}
+\definecolor{placeholderbg}{RGB}{246, 248, 251}
+\definecolor{placeholderborder}{RGB}{185, 196, 212}
+\definecolor{codebg}{RGB}{248, 249, 251}
+\definecolor{codeborder}{RGB}{215, 222, 232}
+
+% ==============================================================================
+% SPACING & TYPOGRAPHY
+% ==============================================================================
+\onehalfspacing
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{5pt}
+\setlength{\tabcolsep}{5pt}
+\setlength{\emergencystretch}{2em}
+\setlength{\LTpre}{6pt}
+\setlength{\LTpost}{6pt}
+\setlength{\floatsep}{10pt plus 2pt minus 2pt}
+\setlength{\textfloatsep}{12pt plus 2pt minus 2pt}
+\setlength{\intextsep}{10pt plus 2pt minus 2pt}
+\renewcommand{\arraystretch}{1.18}
+\clubpenalty=10000
+\widowpenalty=10000
+\displaywidowpenalty=10000
+
+\captionsetup{
+  font=small,
+  labelfont={bf,color=navy},
+  textfont=normalfont,
+  skip=6pt
+}
+
+% ==============================================================================
+% CHAPTER & SECTION HEADING STYLES
+% ==============================================================================
+\titleformat{\chapter}[display]
+  {\normalfont\bfseries\color{navy}}
+  {\large\color{navysoft}\chaptername\ \thechapter}
+  {4pt}
+  {\LARGE #1\par\vspace{6pt}{\color{navy}\hrule height 1pt}}
+
+\titleformat{name=\chapter,numberless}[block]
+  {\normalfont\LARGE\bfseries\color{navy}}
+  {}
+  {0pt}
+  {#1\par\vspace{4pt}{\color{navy}\hrule height 1pt}}
+
+\titlespacing*{\chapter}{0pt}{0pt}{22pt}
+
+\titleformat{\section}
+  {\needspace{5\baselineskip}\normalfont\Large\bfseries\color{navy}}
+  {\thesection}{0.8em}{#1}
+\titlespacing*{\section}{0pt}{14pt}{6pt}
+
+\titleformat{\subsection}
+  {\needspace{4\baselineskip}\normalfont\large\bfseries\color{navysoft}}
+  {\thesubsection}{0.8em}{#1}
+\titlespacing*{\subsection}{0pt}{10pt}{4pt}
+
+\titleformat{\subsubsection}
+  {\needspace{3\baselineskip}\normalfont\normalsize\bfseries\color{navysoft}}
+  {\thesubsubsection}{0.8em}{#1}
+\titlespacing*{\subsubsection}{0pt}{8pt}{3pt}
+
+% ==============================================================================
+% TABLE OF CONTENTS, LIST OF FIGURES, LIST OF TABLES
+% ==============================================================================
+\renewcommand{\cftchapleader}{\cftdotfill{\cftdotsep}}
+\renewcommand{\cftchapfont}{\bfseries\color{navy}}
+\renewcommand{\cftchappagefont}{\bfseries\color{navy}}
+\renewcommand{\cftsecfont}{\normalfont}
+\renewcommand{\cftsubsecfont}{\normalfont\small}
+\setlength{\cftbeforechapskip}{6pt}
+
+% ==============================================================================
+% HEADERS & FOOTERS
+% ==============================================================================
+\renewcommand{\chaptermark}[1]{\markboth{\chaptername\ \thechapter:\ #1}{}}
+
+\fancypagestyle{mainstyle}{
+  \fancyhf{}
+  \fancyhead[L]{\footnotesize\color{navy}\textit{SolveSphere: A Community Problem-Solving Platform}}
+  \fancyhead[R]{\footnotesize\color{navy}\textit{\leftmark}}
+  \fancyfoot[C]{\small\color{navy}\thepage}
+  \renewcommand{\headrulewidth}{0.5pt}
+  \renewcommand{\headrule}{\hbox to\headwidth{\color{navy}\leaders\hrule height \headrulewidth\hfill}}
+  \renewcommand{\footrulewidth}{0pt}
+}
+
+\fancypagestyle{plain}{
+  \fancyhf{}
+  \fancyfoot[C]{\small\color{navy}\thepage}
+  \renewcommand{\headrulewidth}{0pt}
+  \renewcommand{\footrulewidth}{0pt}
+}
+
+% ==============================================================================
+% IMAGE PLACEHOLDER & CODE LISTING MACROS
+% ==============================================================================
+\newcommand{\imageplaceholder}[2][5.2cm]{%
+  \begin{tcolorbox}[
+    colback=placeholderbg,
+    colframe=placeholderborder,
+    boxrule=0.8pt,
+    arc=2pt,
+    width=0.92\textwidth,
+    height=#1,
+    valign=center,
+    halign=center
+  ]
+    \texttt{\small\color{navy}#2}
+  \end{tcolorbox}%
+}
+
+\newcommand{\logoplaceholder}[2][3.2cm]{%
+  \begin{tcolorbox}[
+    colback=placeholderbg,
+    colframe=placeholderborder,
+    boxrule=0.8pt,
+    arc=2pt,
+    width=3.8cm,
+    height=#1,
+    valign=center,
+    halign=center
+  ]
+    \texttt{\small\color{navy}#2}
+  \end{tcolorbox}%
+}
+
+\lstset{
+  basicstyle=\ttfamily\footnotesize,
+  backgroundcolor=\color{codebg},
+  frame=single,
+  rulecolor=\color{codeborder},
+  breaklines=true,
+  breakatwhitespace=false,
+  showstringspaces=false,
+  tabsize=2,
+  xleftmargin=6pt,
+  xrightmargin=6pt,
+  aboveskip=8pt,
+  belowskip=8pt
+}
+
+% ==============================================================================
+% DOCUMENT START
+% ==============================================================================
+\begin{document}
+
+% ------------------------------------------------------------------------------
+% COVER PAGE (No unnecessary blue lines, single page fit)
+% ------------------------------------------------------------------------------
+\begin{titlepage}
+  \thispagestyle{empty}
+  \centering
+  \vspace*{0.6cm}
+  {\large\bfseries\color{navy} A COMMUNITY PROJECT REPORT ON \par}
+  \vspace{0.9cm}
+  {\LARGE\bfseries\color{navy} ``SolveSphere: A Community Problem-Solving Platform'' \par}
+  \vspace{0.9cm}
+
+  {\normalsize Submitted in partial fulfillment of the requirements\\
+  For the degree of \par}
+  \vspace{0.25cm}
+  {\large\bfseries B.Tech in Information Technology \par}
+
+  \vspace{0.5cm}
+  {\normalsize By \par}
+  \vspace{0.3cm}
+  {\normalsize\bfseries
+    Aryan Bhagat (PRN: 2503033111246020)\\[4pt]
+    Shubham Sakpal (PRN: 2503033111246014)\\[4pt]
+    Kaustubh Ketkar (PRN: 2503033111246037)
+  \par}
+
+  \vspace{0.5cm}
+  {\normalsize Under the guidance of \par}
+  \vspace{0.2cm}
+  {\large\bfseries\color{navy} Prof. Suvarna Thakur \par}
+
+  \vspace{0.5cm}
+  \includegraphics[height=3.2cm,keepaspectratio]{logo.jpeg}
+  \vspace{0.5cm}
+
+  {\normalsize\bfseries\color{navy}
+    Department of Information Technology\\
+    Dr. Babasaheb Ambedkar Technological University,\\
+    Lonere - 402103, Dist. Raigad
+  \par}
+  \vspace{0.4cm}
+  {\normalsize\bfseries Academic Year: 2026--2027 \par}
+\end{titlepage}
+
+% ------------------------------------------------------------------------------
+% PRELIMINARY PAGES (ROMAN NUMERALS)
+% ------------------------------------------------------------------------------
+\pagenumbering{roman}
+\pagestyle{plain}
+
+% Certificate (Title centered at top, logo centered below, names merged in paragraph, no External Examiner)
+\phantomsection
+\addcontentsline{toc}{chapter}{Certificate}
+
+\begin{center}
+  {\normalfont\LARGE\bfseries\color{navy} Certificate \par}
+  \vspace{0.6cm}
+  \includegraphics[height=2.8cm,keepaspectratio]{logo.jpeg}
+\end{center}
+\vspace{0.8cm}
+
+Certified that this project report titled ``SolveSphere: A Community Problem-Solving Platform'' is the bonafide work of \textbf{Aryan Bhagat (PRN: 2503033111246020)}, \textbf{Shubham Sakpal (PRN: 2503033111246014)}, and \textbf{Kaustubh Ketkar (PRN: 2503033111246037)}, who carried out the project work under my supervision in partial fulfillment of the requirements for the degree of Bachelor of Technology in Information Technology of Dr. Babasaheb Ambedkar Technological University, Lonere, during the academic year 2026--2027.
+
+\vspace{0.4cm}
+To the best of my knowledge, the work reported here has not been submitted to any other university or institution for the award of any degree or diploma.
+
+\vspace{2.6cm}
+\noindent
+\begin{tabularx}{\textwidth}{@{} >{\centering\arraybackslash}X >{\centering\arraybackslash}X @{}}
+  \rule{5.2cm}{0.6pt} & \rule{5.2cm}{0.6pt} \\
+  \textbf{Project Guide} & \textbf{Head of Department} \\
+  Prof. Suvarna Thakur & (Name and Signature) \\
+\end{tabularx}
+
+% Declaration
+\chapter*{Declaration}
+\phantomsection
+\addcontentsline{toc}{chapter}{Declaration}
+
+We hereby declare that the project work entitled ``SolveSphere: A Community Problem-Solving Platform'', submitted to the Department of Information Technology, Dr. Babasaheb Ambedkar Technological University, Lonere, in partial fulfillment of the requirements for the degree of Bachelor of Technology in Information Technology, is an authentic record of our own work carried out under the guidance of Prof. Suvarna Thakur.
+
+We further declare that the matter embodied in this report has not been submitted by us to any other university or institution for the award of any degree or diploma, and that all sources of information used have been duly acknowledged in the references.
+
+\vspace{2.2cm}
+\noindent
+\begin{tabularx}{\textwidth}{@{} >{\centering\arraybackslash}X >{\centering\arraybackslash}X >{\centering\arraybackslash}X @{}}
+  \rule{4.2cm}{0.6pt} & \rule{4.2cm}{0.6pt} & \rule{4.2cm}{0.6pt} \\
+  \textbf{Aryan Bhagat} & \textbf{Shubham Sakpal} & \textbf{Kaustubh Ketkar} \\
+  PRN: 2503033111246020 & PRN: 2503033111246014 & PRN: 2503033111246037 \\
+\end{tabularx}
+
+\vspace{1.2cm}
+\noindent
+Date: \rule{1.2cm}{0.5pt} / \rule{1.2cm}{0.5pt} / \rule{1.8cm}{0.5pt} \\[6pt]
+Place: \rule{5cm}{0.5pt}
+
+% Acknowledgment (Names and PRNs aligned to the right)
+\chapter*{Acknowledgment}
+\phantomsection
+\addcontentsline{toc}{chapter}{Acknowledgment}
+
+We have great pleasure in expressing our sincere gratitude to our project guide, Prof. Suvarna Thakur, for assigning us this topic and for the continuous guidance, valuable suggestions and encouragement that helped us to complete this project successfully.
+
+We are thankful to the Head of the Department of Information Technology and to all the faculty members of the department for their support and for the knowledge they have shared with us during our studies. We also thank the management of Dr. Babasaheb Ambedkar Technological University, Lonere, for providing the facilities and the academic environment needed for the work.
+
+We thank our project partners, peers, and community members whose feedback and cooperation helped us validate this platform, and our families for their constant support and motivation.
+
+\vspace{1.2cm}
+\begin{flushright}
+  \textbf{Aryan Bhagat} (PRN: 2503033111246020)\\[4pt]
+  \textbf{Shubham Sakpal} (PRN: 2503033111246014)\\[4pt]
+  \textbf{Kaustubh Ketkar} (PRN: 2503033111246037)
+\end{flushright}
+
+% Abstract
+\chapter*{Abstract}
+\phantomsection
+\addcontentsline{toc}{chapter}{Abstract}
+
+Communities face recurring challenges in water supply, sanitation, agriculture, civic infrastructure, and public health, while engineering students seek meaningful real-world problems for academic projects. Without a structured digital platform, community grievances rarely reach student innovators, and student projects lack verification, failure memory, mentored collaboration, continuity across academic years, and rigorous evidence-based validation. This project, SolveSphere, is an AI-assisted, research-oriented full-stack platform managing that complete innovation lifecycle.
+
+Reporters submit community problems with descriptions, categories, geolocation coordinates, affected population estimates, and photographic/video evidence. Administrators verify and moderate submissions with optional AI-assisted screening, semantic duplicate detection, and audit logging. Students form teams of two to eight members using consent-based invitations, discover problems via embedding-based semantic search and explainable multi-factor recommendations, assess team skill coverage and project feasibility, and adopt verified problems to create projects. Teams collaborate inside real-time Socket.IO project workspaces featuring Kanban tasks, research libraries, revision-preserving solution approaches, milestones, and objective analytics. The platform preserves unsuccessful and successful attempts in a failure-aware knowledge memory, connects entities through a typed knowledge graph, supports versioned project continuity and handover across cohorts, enforces an evidence-based solution validation workflow with mandatory gates and independent peer review, and includes a faculty/admin research evaluation suite with IEEE LaTeX manuscript export.
+
+The backend is implemented in JavaScript (ES Modules) using Node.js, Express 5, MongoDB with Mongoose 9, and Socket.IO across 57 schema models and 27 REST route modules mounted under \texttt{/api/v1}. A centralized Gemini AI service (\texttt{gemini-2.5-flash-lite} and \texttt{gemini-embedding-001}) provides cached, rate-limited, cost-tracked AI assistance with deterministic local fallbacks. Security is enforced via HTTP-only JWT cookies, bcrypt password hashing, and Role-Based Access Control (RBAC) across four roles (reporter, student, faculty, and admin), with Cloudinary for media storage and Nodemailer for SMTP notifications. Automated integration tests span 18 Vitest test files using Supertest and \texttt{mongodb-memory-server}. The frontend is built with React 19, Vite 8, React Router 7, Axios, and \texttt{socket.io-client} across 56 responsive page components.
+
+\vspace{0.4cm}
+\noindent\textbf{\color{navy}Keywords:} community problem solving, semantic retrieval, knowledge graph, failure-aware memory, project continuity, evidence-based validation, role-based access control, MERN stack, Socket.IO.
+
+% Table of Contents
+\tableofcontents
+
+% List of Figures
+\clearpage
+\phantomsection
+\addcontentsline{toc}{chapter}{List of Figures}
+\listoffigures
+
+% List of Tables
+\clearpage
+\phantomsection
+\addcontentsline{toc}{chapter}{List of Tables}
+\listoftables
+
+% List of Abbreviations
+\chapter*{List of Abbreviations}
+\phantomsection
+\addcontentsline{toc}{chapter}{List of Abbreviations}
+
+\begin{center}
+\textbf{Abbreviations Used in the Report}
+\end{center}
+
+\begin{longtable}{@{} >{\bfseries\color{navy}}p{3.8cm} p{10.8cm} @{}}
+\toprule
+\textbf{Abbreviation} & \textbf{Full Form} \\
+\midrule
+\endfirsthead
+\toprule
+\textbf{Abbreviation} & \textbf{Full Form} \\
+\midrule
+\endhead
+\bottomrule
+\endfoot
+AI & Artificial Intelligence \\
+API & Application Programming Interface \\
+CORS & Cross-Origin Resource Sharing \\
+CRUD & Create, Read, Update, and Delete \\
+CSS & Cascading Style Sheets \\
+DBATU & Dr. Babasaheb Ambedkar Technological University \\
+DFD & Data Flow Diagram \\
+DOI & Digital Object Identifier \\
+ER & Entity-Relationship \\
+FR & Functional Requirement \\
+HTML & HyperText Markup Language \\
+HTTP / HTTPS & Hypertext Transfer Protocol / Secure \\
+IQR & Interquartile Range \\
+JWT & JSON Web Token \\
+LLM & Large Language Model \\
+MERN & MongoDB, Express.js, React.js, Node.js \\
+MRR & Mean Reciprocal Rank \\
+nDCG & Normalized Discounted Cumulative Gain \\
+NFR & Non-Functional Requirement \\
+ODM & Object Document Mapper \\
+PII & Personally Identifiable Information \\
+RBAC & Role-Based Access Control \\
+REST & Representational State Transfer \\
+SHA & Secure Hash Algorithm \\
+SMTP & Simple Mail Transfer Protocol \\
+SPA & Single-Page Application \\
+UI & User Interface \\
+UML & Unified Modeling Language \\
+\end{longtable}
+
+% ------------------------------------------------------------------------------
+% MAIN BODY (ARABIC NUMERALS)
+% ------------------------------------------------------------------------------
+\clearpage
+\pagenumbering{arabic}
+\pagestyle{mainstyle}
+
+% ==============================================================================
+% CHAPTER 1
+% ==============================================================================
+\chapter{Introduction}
+
+\section{Background of the Project}
+Across semi-urban and rural regions, citizens, farmers, schools, primary health centers, and local civic bodies encounter practical operational problems every day---ranging from contaminated water sources and irregular waste disposal to agricultural post-harvest losses and clinic record-keeping bottlenecks. While these stakeholders possess first-hand domain awareness of the problem context, affected population, and geographic constraints, they rarely have direct access to software or engineering teams capable of designing, prototyping, and validating a technical solution.
+
+Simultaneously, thousands of undergraduate engineering students undertake mini-projects and capstone projects every academic year. Without a curated pipeline connecting local communities with universities, student teams often repeat unsuccessful approaches, start unfinished projects from scratch each semester, and produce prototypes that lack real-world validation. Faculty mentors and academic administrators also lack a unified digital environment to oversee team formation, mentor workload, feasibility risks, collaborative progress, and evidence-based evaluation.
+
+SolveSphere is engineered to bridge this gap as an intelligent, role-based innovation exchange platform. It unites four stakeholder groups---Community Reporters, Student Teams, Faculty Mentors, and Platform Administrators---in a structured ecosystem spanning ten implemented engineering stages: stabilization and centralized AI, semantic discovery, explainable recommendations, knowledge graph exploration, failure-aware knowledge memory, project continuity and handover, real-time collaborative workspaces, intelligent team formation and feasibility assessment, evidence-based solution validation, and scientific research evaluation.
+
+\section{Problem Statement}
+The challenges addressed by SolveSphere can be decomposed into six core operational deficiencies:
+
+\begin{itemize}[leftmargin=1.5em, itemsep=4pt]
+  \item \textbf{Disconnected problem reporting:} Community issues are reported informally via messaging groups or isolated complaint portals that never reach academic engineering teams.
+  \item \textbf{Lack of moderation and duplicate detection:} Without verification and semantic similarity screening, duplicate or incomplete reports obscure urgent community needs.
+  \item \textbf{Opaque discovery and team formation:} Students lack semantic search, explainable problem matching, and complementary skill-coverage analysis when forming teams.
+  \item \textbf{Loss of experimental knowledge and continuity:} Unsuccessful attempts and unfinished semester projects are rarely preserved in structured handover packages for subsequent cohorts.
+  \item \textbf{Fragmented collaboration and validation:} Discussions, tasks, prototypes, test evidence, and final evaluations are scattered across disconnected tools without mandatory validation gates.
+  \item \textbf{Absence of research-grade analytics:} Administrators and faculty lack platform-wide aggregations, AI cost telemetry, and reproducible benchmarking tools.
+\end{itemize}
+
+\noindent\textbf{\color{navy}Problem Statement:} To design and develop a secure, role-based, AI-assisted full-stack platform where community problems are reported, verified, semantically discovered, collaboratively solved inside real-time workspaces, preserved across project generations via structured handovers and failure memory, rigorously validated with evidence, and evaluated through reproducible research benchmarks.
+
+\section{Objectives}
+The primary objectives of the SolveSphere platform are:
+
+\begin{itemize}[leftmargin=1.5em, itemsep=4pt]
+  \item \textbf{Structured Problem Reporting \& Intelligent Discovery:} Enable reporters to submit problems with media stored on Cloudinary, supported by semantic embedding search, duplicate detection, and AI-assisted classification.
+  \item \textbf{Centralized, Cost-Optimized AI Infrastructure:} Route all Gemini LLM and embedding calls through a single backend service with caching, in-flight deduplication, token/budget limits, and deterministic fallbacks.
+  \item \textbf{Consent-Based Teams \& Multi-Team Mentorship:} Support teams of 2--8 members via invitation approval workflows, complementary team builder recommendations, and capacity-aware multi-team faculty mentorship.
+  \item \textbf{Knowledge Graph \& Failure-Aware Memory:} Model typed relationships across problems, skills, technologies, domains, and projects while preserving failed, partially successful, and successful solution attempts.
+  \item \textbf{Project Continuity \& Real-Time Workspaces:} Enable versioned handover packages, abandon-for-continuity workflows, lineage tracking, immutable snapshots, and Socket.IO collaborative workspaces with Kanban tasks and milestones.
+  \item \textbf{Feasibility, Validation \& Research Evaluation:} Provide deterministic feasibility scoring, risk registers, hypothesis/experiment validation with SHA-256 provenance and mandatory gates, and IEEE-ready research evaluation tools.
+\end{itemize}
+
+\section{Scope of the Project}
+\begin{itemize}[leftmargin=1.5em, itemsep=4pt]
+  \item \textbf{Functional Scope:} Authentication and RBAC, profiles, problem submission and moderation, semantic search and duplicate review, explainable recommendations, knowledge graph, failure-aware memory, project continuity and handover, real-time collaborative workspace, team formation and feasibility assessment, solution validation, notifications, admin analytics, and research evaluation.
+  \item \textbf{User Scope:} Serves four distinct roles---Reporter, Student, Faculty, and Administrator---each with dedicated portals and server-enforced permissions.
+  \item \textbf{Technical Scope:} A decoupled client-server architecture with an Express 5 / MongoDB / Socket.IO backend (\texttt{/api/v1}) and a responsive React 19 (Vite) frontend.
+  \item \textbf{Out of Scope:} Physical field deployment funding, hardware procurement, payment gateways, and native mobile binaries.
+\end{itemize}
+
+\section{Motivation}
+The motivation for SolveSphere stems from observing how frequently genuine local challenges remain undocumented for student innovators, while student engineering effort is spent on isolated academic exercises that vanish at semester end. Combining real-time collaboration, structured failure memory, cohort-to-cohort project continuity, and evidence-based validation transforms coursework into cumulative, auditable social impact.
+
+\section{Organization of the Report}
+Chapter 2 reviews related civic and academic platforms and identifies research gaps. Chapter 3 presents system analysis, feasibility, and functional/non-functional requirements. Chapter 4 details the system architecture, DFDs, UML diagrams, and MongoDB schema design. Chapter 5 describes the implementation across all 10 stages, core algorithms, and security mechanisms. Chapter 6 covers the testing plan, test cases, and performance evaluation framework. Chapter 7 discusses results and comparative analysis, and Chapter 8 concludes with achievements, limitations, and future enhancements.
+
+% ==============================================================================
+% CHAPTER 2
+% ==============================================================================
+\chapter{Literature Review}
+
+\section{Review of Existing Systems and Research}
+
+\subsection{Civic Issue Reporting Portals (FixMyStreet)}
+FixMyStreet [1], developed by the UK charity mySociety, is a widely studied civic-technology platform that allows citizens to pinpoint street-level infrastructure faults on an interactive map and routes each report to the responsible municipal council. While FixMyStreet demonstrates effective public reporting with geolocation and photo attachments, its workflow terminates at municipal ticket routing and does not support academic adoption, team collaboration, or validation.
+
+\subsection{Institutional Rural Development Programs (Unnat Bharat Abhiyan)}
+Unnat Bharat Abhiyan (UBA) [2] is a Government of India initiative connecting higher education institutions with adopted villages to identify challenges in water, sanitation, energy, and livelihoods. UBA validates the societal value of linking campuses with community needs, yet operates primarily as an institutional program rather than a unified platform managing real-time workspaces, failure memory, and handover continuity.
+
+\subsection{National Innovation Challenges (Smart India Hackathon)}
+Smart India Hackathon (SIH) [3] publishes problem statements from ministries, PSUs, and industry partners for annual student competitions. While SIH channels engineering talent toward real problem statements, its periodic hackathon cadence lacks continuous reporting, cohort-to-cohort continuity, and longitudinal evidence-based validation.
+
+\subsection{Academic Project Management and LMS Platforms}
+Learning Management Systems (Moodle, Google Classroom) and issue trackers (Jira, GitHub Projects) support assignment uploads or software tasks, respectively. However, they lack community reporter portals, semantic problem discovery, failure-aware knowledge reuse, complementary team formation, and academic validation gates.
+
+\subsection{Role-Based RESTful and Real-Time Web Architectures}
+Modern full-stack web platforms commonly combine Express.js [4], Mongoose ODM [5], React [6], HTTP-only JWT authentication (RFC 7519) [7], bcrypt hashing [8], and WebSocket communication (Socket.IO) [13] to deliver modular, responsive applications. SolveSphere builds upon these standards with centralized LLM/embedding orchestration, deterministic scoring fallbacks, and cryptographic provenance hashing.
+
+\section{Comparison of Existing Solutions}
+Table \ref{tab:comparison} contrasts the reviewed systems against SolveSphere across key lifecycle dimensions.
+
+\begin{table}[H]
+\centering
+\caption{Comparison of Existing Platforms and SolveSphere}
+\label{tab:comparison}
+\begin{tabularx}{\textwidth}{@{} p{2.7cm} p{2.3cm} p{2.3cm} p{2.6cm} X @{}}
+\toprule
+\textbf{System / Approach} & \textbf{Who Raises Problems} & \textbf{Who Solves Them} & \textbf{Mentorship \& Review} & \textbf{Main Difference from SolveSphere} \\
+\midrule
+FixMyStreet [1] & Public citizens & Municipal councils & None (ticket status) & Street faults only; no teams, workspace, or validation \\
+Unnat Bharat Abhiyan [2] & Adopted villages & Faculty \& students & Institutional reporting & Program framework rather than unified software app \\
+Smart India Hackathon [3] & Ministries \& orgs & Student teams & Hackathon jury & Annual editions rather than continuous continuity workflow \\
+Generic LMS / Issue Trackers & Instructors / teams & Students / devs & Basic uploads / tickets & No semantic discovery, failure memory, or validation gates \\
+SolveSphere (Proposed) & Community reporters & Mentored student teams & Multi-team mentorship, peer review \& validation gates & Full 10-stage pipeline with AI cost control, continuity \& IEEE eval \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\section{Identified Gaps}
+From the literature and system review, six critical gaps were identified:
+
+\begin{itemize}[leftmargin=1.5em, itemsep=4pt]
+  \item \textbf{Gap 1 --- No Unified Community-to-Campus Pipeline:} Existing tools separate civic reporting from academic execution.
+  \item \textbf{Gap 2 --- Keyword-Only Discovery:} Traditional search misses semantically related or duplicate community submissions phrased differently.
+  \item \textbf{Gap 3 --- Unstructured Team Formation \& Mentorship Bottlenecks:} Lack of complementary skill-coverage analysis and capacity-aware multi-team mentorship limits effectiveness.
+  \item \textbf{Gap 4 --- Lost Failure Knowledge:} Unsuccessful approaches are rarely recorded with conditions and lessons, causing teams to repeat mistakes.
+  \item \textbf{Gap 5 --- No Cohort-to-Cohort Continuity:} Unfinished projects lack structured handover packages, immutable snapshots, and lineage tracking.
+  \item \textbf{Gap 6 --- Weak Evidence Traceability:} Project completion is often treated as problem resolution without hypotheses, baseline comparisons, or mandatory expert validation gates.
+\end{itemize}
+
+% ==============================================================================
+% CHAPTER 3
+% ==============================================================================
+\chapter{System Analysis}
+
+\section{Existing System}
+In conventional workflows, local problems are raised informally while students independently brainstorm project titles each semester. Mentorship occurs over scattered emails, team selection ignores skill complementarity, failed experiments are discarded undocumented, and unfinished projects are abandoned at semester end. Administrators lack visibility into impact, AI usage, or validation rigor.
+
+\section{Proposed System}
+SolveSphere replaces this fragmented workflow with a centralized MongoDB-backed REST + Socket.IO platform and four role-tailored React portals. Across 57 Mongoose models and 27 route modules, every entity---from problem embeddings and knowledge graph edges to solution attempts, handover packages, real-time workspace tasks, feasibility assessments, validation gates, and research runs---is linked and auditable. All AI capabilities reuse a single centralized Gemini service with strict caching, rate limiting, and deterministic local fallbacks.
+
+\section{Feasibility Study}
+
+\subsection{Technical Feasibility}
+The platform uses mature open-source technologies: Node.js, Express 5, MongoDB with Mongoose 9, Socket.IO, and React 19 with Vite 8. External integrations (Cloudinary, Nodemailer SMTP, Gemini API) are encapsulated behind modular services with graceful degradation when optional keys are absent.
+
+\subsection{Economic Feasibility}
+All core frameworks and test tools (Vitest, Supertest, \texttt{mongodb-memory-server}) are free and open source. Centralized Gemini caching, SHA-256 content-hash deduplication, and default selection of \texttt{gemini-2.5-flash-lite} keep API usage minimal for college-scale hosting.
+
+\subsection{Operational Feasibility}
+Role-based portals ensure each user sees only relevant workflows: reporters submit and track problems; students discover, collaborate, validate, and hand over projects; faculty mentor multiple teams and run peer/research reviews; and admins oversee moderation, AI usage telemetry, knowledge graphs, and audit logs.
+
+\section{Requirement Analysis}
+
+\subsection{Functional Requirements}
+Table \ref{tab:fr} enumerates the functional requirements implemented across SolveSphere.
+
+\begin{longtable}{@{} >{\bfseries\color{navy}\raggedright\arraybackslash}p{1.6cm} >{\raggedright\arraybackslash}p{\dimexpr\textwidth-1.6cm-2\tabcolsep\relax} @{}}
+\caption{Functional Requirements Specification (FR-01 to FR-24)} \label{tab:fr} \\
+\toprule
+\textbf{ID} & \textbf{Requirement Description} \\
+\midrule
+\endfirsthead
+\toprule
+\textbf{ID} & \textbf{Requirement Description} \\
+\midrule
+\endhead
+\bottomrule
+\endfoot
+FR-01 & \textbf{Authentication \& Tokens:} Register with role selection (student, faculty, reporter), login, logout, and refresh HTTP-only JWT cookies. \\
+FR-02 & \textbf{Profile Management:} Maintain base profile (avatar, bio, phone) and role-specific profiles with extended student capability fields. \\
+FR-03 & \textbf{Problem Submission:} Submit title, description, category, type, coordinates, affected population, and photo/video via Cloudinary. \\
+FR-04 & \textbf{Semantic Discovery \& Duplicates:} 768-dim embedding search with keyword fallback, AI classification, and duplicate problem warning/review. \\
+FR-05 & \textbf{Admin Verification:} Verify or reject problems (with optional AI auto-verification), assign severity/urgency, and log audits. \\
+FR-06 & \textbf{Explainable Recommendations:} Multi-factor hybrid recommendations with factor breakdowns (``Why this?''), cold-start fallback, and feedback. \\
+FR-07 & \textbf{Multi-Team Problem Adoption:} Verified problems support tracked multi-team adoptions and resolution statuses. \\
+FR-08 & \textbf{Consent-Based Teams:} Create teams (2--8 members), search students, send/cancel/accept/decline invitations, and manage join requests. \\
+FR-09 & \textbf{Multi-Team Mentorship:} Discover faculty by expertise/capacity; faculty accept multiple teams up to \texttt{maxTeams}. \\
+FR-10 & \textbf{Project Lifecycle:} Create and track projects across 12 deterministic states with append-only \texttt{lifecycleHistory}. \\
+FR-11 & \textbf{Proposal Workflow:} Draft, submit, and revise proposals; faculty approve, reject, or post section-level suggestions. \\
+FR-12 & \textbf{Prototype Workflow:} Submit versioned prototypes with repository URLs and media; faculty/reviewers evaluate them. \\
+FR-13 & \textbf{Testing Workflow:} Submit test cases, defect logs, and evidence; faculty review and approve or request revisions. \\
+FR-14 & \textbf{Final Report \& Grading:} Upload final reports; faculty score 5 criteria (1--5) mapped to letter grades (A+ to F). \\
+FR-15 & \textbf{Knowledge Graph:} Directed, typed, weighted graph linking problems, skills, technologies, domains, categories, and projects. \\
+FR-16 & \textbf{Failure-Aware Knowledge Memory:} Record versioned \texttt{SolutionAttempt} and \texttt{LessonLearned} documents with evidence quality labels. \\
+FR-17 & \textbf{Project Continuity \& Handover:} Versioned handover packages, abandon-for-continuity workflow, readiness scoring, lineage, and snapshots. \\
+FR-18 & \textbf{Real-Time Collaborative Workspace:} Socket.IO rooms with chat, replies, pins, attachments, Kanban tasks, research library, and milestones. \\
+FR-19 & \textbf{Team Formation \& Feasibility:} Deterministic complementary candidate matching, weighted skill coverage, feasibility scores, and risk register. \\
+FR-20 & \textbf{Evidence-Based Validation:} Hypotheses, raw-trial experiments, zero-safe baseline comparison, SHA-256 provenance, and 8 mandatory gates. \\
+FR-21 & \textbf{Independent Peer Review:} Faculty/admin review blocking author self-approval and surfacing reviewer disagreements. \\
+FR-22 & \textbf{Research Evaluation \& IEEE Export:} Studies (RQ1--RQ7), PII-sanitized datasets, duplicate-run-safe benchmarks, manifests, and LaTeX export. \\
+FR-23 & \textbf{Notifications:} In-app and SMTP email alerts with synchronized unread counts. \\
+FR-24 & \textbf{Admin Analytics \& AI Telemetry:} Platform aggregations, project inspector, immutable audit logs, and Gemini usage/cost tracking. \\
+\end{longtable}
+
+\subsection{Non-Functional Requirements}
+\begin{table}[H]
+\centering
+\caption{Non-Functional Requirements Specification (NFR-01 to NFR-08)}
+\label{tab:nfr}
+\begin{tabularx}{\textwidth}{@{} >{\bfseries\color{navy}}p{1.6cm} p{2.8cm} X @{}}
+\toprule
+\textbf{ID} & \textbf{Attribute} & \textbf{Requirement Description} \\
+\midrule
+NFR-01 & Security & Bcrypt password hashing, HTTP-only JWT cookies, server-side RBAC, JWT-authenticated Socket.IO rooms, and PII stripping on research exports. \\
+NFR-02 & Reliability & Mongoose schema validation, idempotent workspace/continuity operations, deterministic AI fallbacks, and centralized error handling. \\
+NFR-03 & Maintainability & Modular separation of config, models, controllers, routes, middleware, and reusable domain/AI services. \\
+NFR-04 & Usability & Consistent API envelopes, surgical frontend state updates (avoiding full-page reloads), and accessible modal/feedback states. \\
+NFR-05 & Performance & Compound MongoDB indexes, reduced login DB round-trips (4 to 2), short private caching on problem browsing, and paginated endpoints. \\
+NFR-06 & Cost Efficiency & Centralized Gemini service with SHA-256 caching, in-flight deduplication, daily budgets, and local numerical scoring. \\
+NFR-07 & Auditability & Append-only project lifecycle history, task status history, solution revisions, SHA-256 evidence hashes, and admin audit logs. \\
+NFR-08 & Compatibility & Supports modern desktop/mobile browsers and Node.js LTS runtime. \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{Hardware and Software Requirements}
+\begin{table}[H]
+\centering
+\caption{Hardware Requirements}
+\label{tab:hw}
+\begin{tabularx}{\textwidth}{@{} >{\bfseries\color{navy}}p{4.6cm} X @{}}
+\toprule
+\textbf{Component} & \textbf{Minimum Requirement} \\
+\midrule
+Client Device & PC, laptop, tablet, or smartphone with a modern web browser and internet connectivity \\
+Development / Server Host & Dual-core CPU (2.0 GHz+), 4 GB RAM (8 GB recommended for local MongoDB + Vite) \\
+Storage & 2 GB free disk space for Node modules, local database files, and build artifacts \\
+Network & Broadband or mobile data connection for API requests, WebSockets, Cloudinary, and SMTP \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\begin{table}[H]
+\centering
+\caption{Software Requirements}
+\label{tab:sw}
+\begin{tabularx}{\textwidth}{@{} >{\bfseries\color{navy}}p{4.6cm} X @{}}
+\toprule
+\textbf{Component} & \textbf{Technology / Version} \\
+\midrule
+Operating System & Windows 10/11, Linux (Ubuntu 20.04+), or macOS \\
+Runtime \& Server & Node.js (LTS), Express 5.2.1, Socket.IO \\
+Database \& ODM & MongoDB 6+ / Atlas, Mongoose 9.10.3 \\
+Frontend Framework & React 19.3.1, Vite 8.4.0, React Router 7.18.7, Axios 1.22.0, \texttt{socket.io-client} \\
+Cloud, Mail \& AI & Cloudinary 2.11.0, Nodemailer 10.0.12, Gemini API (\texttt{gemini-2.5-flash-lite}, \texttt{gemini-embedding-001}) \\
+Testing Suite & Vitest 5.0.3, Supertest 7.3.1, \texttt{mongodb-memory-server} 11.3.0 \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+% ==============================================================================
+% CHAPTER 4
+% ==============================================================================
+\chapter{System Design}
+
+\section{Architecture Diagram}
+SolveSphere implements a four-tier layered architecture (Figure \ref{fig:arch}). At the top, the Presentation Layer renders 56 React page components grouped into Public, Reporter, Student, Faculty, and Admin portals. Requests travel via Axios (with credentials) and Socket.IO WebSockets to the API \& Middleware Layer, where 27 Express 5 route modules (\texttt{/api/v1/*}) enforce CORS, cookie parsing, JWT verification, RBAC role checks, and Multer file handling. The Controllers, Services \& ODM Layer executes domain rules through modular controllers, shared services (mentorship, lifecycle, notifications, discovery, recommendations, knowledge graph, failure memory, continuity, workspace, feasibility, validation, and research benchmarking), and the centralized Gemini AI client backed by 57 Mongoose schema models. The Persistence \& External Services Layer connects to MongoDB, Cloudinary, Nodemailer SMTP, and the Gemini API.
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.92\textwidth,height=6.0cm,keepaspectratio]{architecture.png}
+  \caption{Layered System Architecture of SolveSphere}
+  \label{fig:arch}
+\end{figure}
+
+\section{Data Flow Diagrams (Level 0 \& Level 1)}
+Figure \ref{fig:dfd0} depicts the Level 0 Context Diagram, summarizing how the four external entities interact with SolveSphere.
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.92\textwidth,height=5.5cm,keepaspectratio]{dfd_level0.png}
+  \caption{Data Flow Diagram (Level 0 --- Context Diagram)}
+  \label{fig:dfd0}
+\end{figure}
+
+Figure \ref{fig:dfd1} expands the system into the Level 1 Data Flow Diagram covering problem reporting and discovery, administrative moderation, team formation and mentorship, collaborative lifecycle execution and validation, and research/notification services.
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.92\textwidth,height=6.0cm,keepaspectratio]{dfd_level1.png}
+  \caption{Data Flow Diagram (Level 1 --- Core Subsystems)}
+  \label{fig:dfd1}
+\end{figure}
+
+\section{UML Diagrams (Use Case, Class, Sequence)}
+
+\subsection{Use Case Diagram}
+Figure \ref{fig:usecase} captures the functional boundaries and actor-to-use-case associations across Reporter, Administrator, Student, and Faculty actors.
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.92\textwidth,height=5.8cm,keepaspectratio]{use_case_diagram.png}
+  \caption{Use Case Diagram Across Four Stakeholder Roles}
+  \label{fig:usecase}
+\end{figure}
+
+\subsection{Class Diagram}
+Figure \ref{fig:classdiag} illustrates the core Mongoose domain models, key attributes, instance methods, and association cardinalities.
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.92\textwidth,height=6.0cm,keepaspectratio]{class_diagram.png}
+  \caption{Class Diagram of Core Mongoose Domain Models}
+  \label{fig:classdiag}
+\end{figure}
+
+\subsection{Sequence Diagram}
+Figure \ref{fig:seqdiag} traces the end-to-end sequence of messages for problem submission, verification, adoption, and mentorship request creation through the Express API and MongoDB.
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.92\textwidth,height=6.0cm,keepaspectratio]{sequence_diagram.png}
+  \caption{Sequence Diagram for Reporting, Verification, Adoption, and Mentorship}
+  \label{fig:seqdiag}
+\end{figure}
+
+\section{Database Design (ER Diagram \& Collection Schemas)}
+The MongoDB database comprises 57 Mongoose models organized around a normalized 1:1 user-profile chain, multi-team problem relationships, collaborative workspaces, continuity lineage, feasibility/validation records, and research benchmarking entities (Figure \ref{fig:erdiag}).
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.92\textwidth,height=5.8cm,keepaspectratio]{er_diagram.png}
+  \caption{Entity-Relationship (ER) Diagram of Main Collections}
+  \label{fig:erdiag}
+\end{figure}
+
+\begin{table}[H]
+\centering
+\caption{Schema Specification --- User and Profile Collections}
+\label{tab:schema-user}
+\footnotesize
+\begin{tabularx}{\textwidth}{@{} >{\bfseries\color{navy}\raggedright\arraybackslash}p{2.6cm} >{\raggedright\arraybackslash}p{5.5cm} >{\raggedright\arraybackslash}X @{}}
+\toprule
+\textbf{Collection} & \textbf{Key Fields} & \textbf{Purpose \& Constraints} \\
+\midrule
+User & \texttt{username}, \texttt{email}, \texttt{fullname}, \texttt{password}, \texttt{role}, \texttt{refreshToken}, \texttt{isActive} & Bcrypt credentials, role enum, hashed refresh token. \\
+Profile & \texttt{user} (1:1), \texttt{profilePhoto}, \texttt{bio}, \texttt{phone}, \texttt{roleProfile}, \texttt{roleProfileModel} & Base profile using dynamic \texttt{refPath} to role-specific profile. \\
+StudentProfile & \texttt{department}, \texttt{skills[]} (\texttt{level}, \texttt{verificationStatus}), \texttt{researchInterests[]}, \texttt{availabilityStatus}, \texttt{openToTeamInvites} & Academic metadata and Stage 8 capability attributes. \\
+FacultyProfile & \texttt{facultyId}, \texttt{institution}, \texttt{department}, \texttt{designation}, \texttt{expertise[]}, \texttt{maxTeams} & Faculty specialization keywords and team capacity (default 5). \\
+ReporterProfile & \texttt{organization}, \texttt{designation}, \texttt{address} & Community reporter affiliation and verification metadata. \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\begin{table}[H]
+\centering
+\caption{Schema Specification --- Problem, Discovery, and AI Collections}
+\label{tab:schema-problem}
+\footnotesize
+\begin{tabularx}{\textwidth}{@{} >{\bfseries\color{navy}\raggedright\arraybackslash}p{3.0cm} >{\raggedright\arraybackslash}p{5.3cm} >{\raggedright\arraybackslash}X @{}}
+\toprule
+\textbf{Collection} & \textbf{Key Fields} & \textbf{Description} \\
+\midrule
+Problem & \texttt{title}, \texttt{description}, \texttt{category}, \texttt{location} (2dsphere), \texttt{verificationStatus}, \texttt{adoptions[]}, \texttt{resolutionStatus} & Core problem record with compound browse indexes and multi-team adoption tracking. \\
+ProblemEmbedding & \texttt{problem}, \texttt{vector[]} (768-dim), \texttt{contentHash}, \texttt{model} & Stage 2 semantic search embeddings with deduplication. \\
+ProblemRelationship & \texttt{sourceProblem}, \texttt{targetProblem}, \texttt{type}, \texttt{similarity} & Duplicate detection and related/cross-domain links. \\
+KnowledgeNode / Edge & \texttt{nodeType}, \texttt{entityId}, \texttt{relationshipType}, \texttt{validationStatus} & Stage 4 persistent directed, weighted knowledge graph. \\
+AICache / AIUsageLog & \texttt{cacheKey}, \texttt{payload}, \texttt{feature}, \texttt{tokens}, \texttt{estimatedCostUsd} & Stage 1 centralized caching, deduplication, and cost tracking. \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\begin{table}[H]
+\centering
+\caption{Schema Specification --- Teams, Projects, Memory, and Continuity}
+\label{tab:schema-team}
+\footnotesize
+\begin{tabularx}{\textwidth}{@{} >{\bfseries\color{navy}\raggedright\arraybackslash}p{3.3cm} >{\raggedright\arraybackslash}p{5.1cm} >{\raggedright\arraybackslash}X @{}}
+\toprule
+\textbf{Collection} & \textbf{Key Fields} & \textbf{Relationships \& Rules} \\
+\midrule
+Team / JoinRequest & \texttt{name}, \texttt{leader}, \texttt{teamMembers[]}, \texttt{maxMembers}, \texttt{type} (\texttt{join\_request}, \texttt{invitation}) & 2--8 members; indexed on \texttt{leader} and \texttt{teamMembers}; consent-based invites. \\
+MentorshipRequest & \texttt{faculty}, \texttt{team}, \texttt{status}, \texttt{respondedAt}, \texttt{endedAt} & Enforces \texttt{FacultyProfile.maxTeams} while preserving history. \\
+Project & \texttt{projectName}, \texttt{status}, \texttt{lifecycleHistory[]}, \texttt{parentProject}, \texttt{rootProject}, \texttt{lineageDepth} & 12-state lifecycle + Stage 6 lineage tracking. \\
+SolutionAttempt / LessonLearned & \texttt{attemptTitle}, \texttt{outcomeStatus}, \texttt{failureReasons[]}, \texttt{evidenceQuality} & Stage 5 failure-aware knowledge memory. \\
+ProjectContinuity / Handover / Snapshot & \texttt{continuityStatus}, \texttt{readiness}, \texttt{pendingTasks[]}, \texttt{immutable} & Stage 6 handover packages, continuation requests, and snapshots. \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\begin{table}[H]
+\centering
+\caption{Schema Specification --- Workspace, Feasibility, Validation, and Research}
+\label{tab:schema-deliverables}
+\footnotesize
+\begin{tabularx}{\textwidth}{@{} >{\bfseries\color{navy}\raggedright\arraybackslash}p{3.8cm} >{\raggedright\arraybackslash}p{4.8cm} >{\raggedright\arraybackslash}X @{}}
+\toprule
+\textbf{Collection} & \textbf{Key Fields} & \textbf{Purpose} \\
+\midrule
+Workspace, Message, Task, Resource, Milestone, SolutionApproach & \texttt{project} (unique), \texttt{replyTo}, \texttt{statusHistory[]}, \texttt{normalizedUrl}, \texttt{revisions[]} & Stage 7 real-time collaboration hub synced via Socket.IO rooms. \\
+ProblemRequirement, TeamFormationProposal, FeasibilityAssessment, ProjectRisk & \texttt{requiredSkills[]}, \texttt{dimensionScores}, \texttt{facultyReviews[]}, \texttt{riskLevel} & Stage 8 deterministic matching, skill coverage, feasibility, and risks. \\
+SolutionValidation, ResearchHypothesis, ValidationExperiment & \texttt{traceabilityMatrix[]}, \texttt{rawTrials[]}, \texttt{gates[]}, \texttt{contentHash}, \texttt{expertReviews[]} & Stage 9 evidence-based validation with SHA-256 provenance and gates. \\
+ResearchStudy, Dataset, ExperimentRun, ResearchReport & \texttt{researchQuestions[]}, \texttt{qualityReport}, \texttt{manifestHash}, \texttt{latexContent} & Stage 10 benchmarking, PII-safe datasets, and IEEE LaTeX drafts. \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+% ==============================================================================
+% CHAPTER 5
+% ==============================================================================
+\chapter{Implementation}
+
+\section{Technologies Used}
+SolveSphere uses a modern JavaScript stack across both server and client (Table \ref{tab:tech}).
+
+\begin{table}[H]
+\centering
+\caption{Technologies Used in SolveSphere (Backend and Frontend)}
+\label{tab:tech}
+\footnotesize
+\begin{tabularx}{\textwidth}{@{} >{\bfseries\color{navy}\raggedright\arraybackslash}p{3.9cm} >{\raggedright\arraybackslash}p{2.9cm} >{\raggedright\arraybackslash}X @{}}
+\toprule
+\textbf{Technology / Package} & \textbf{Version} & \textbf{Purpose in SolveSphere} \\
+\midrule
+Node.js \& Express & Express 5.2.1 & REST API server, routing, and centralized error middleware \\
+MongoDB \& Mongoose & Mongoose 9.10.3 & Document database, validation, indexing, and aggregations \\
+Socket.IO / Client & Latest & JWT-authenticated real-time workspace rooms and live updates \\
+jsonwebtoken \& bcrypt & 9.0.3 / 6.0.0 & HTTP-only JWT cookies and salted password hashing \\
+Multer \& Cloudinary & 2.4.0 / 2.11.0 & Multipart uploads and cloud media storage \\
+Nodemailer & 10.0.12 & SMTP email notifications for critical workflow events \\
+Gemini API (REST) & \texttt{2.5-flash-lite} & Centralized LLM/embedding service with caching and cost caps \\
+React \& Vite & 19.3.1 / 8.4.0 & Component-based SPA UI (56 pages) and production bundling \\
+React Router \& Axios & 7.18.7 / 1.22.0 & Role-guarded routing and credentialed HTTP client \\
+Vitest \& Supertest & 5.0.3 / 7.3.1 & Automated integration testing (18 test files) \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\section{Modules Description (Stages 1--10)}
+All backend endpoints are mounted under \texttt{/api/v1} across 27 route modules (Table \ref{tab:routes}).
+
+\subsection{Core Platform, Consent-Based Teams \& Multi-Team Mentorship}
+Users register as \texttt{student}, \texttt{faculty}, or \texttt{reporter} (default \texttt{student}). Login issues HTTP-only JWT cookies in just 2 database round-trips (reusing the fetched user document and updating only \texttt{refreshToken}). Team leaders invite students via \texttt{JoinRequest} records (\texttt{type: "invitation"}) rather than directly adding them; mutual join-request and invite pairs auto-accept cleanly. Faculty mentorship supports concurrent multi-team mentoring up to \texttt{maxTeams}.
+
+\subsection{Centralized AI, Semantic Discovery \& Explainable Recommendations (Stages 1--3)}
+A single \texttt{gemini.service.js} manages \texttt{gemini-2.5-flash-lite} and 768-dim \texttt{gemini-embedding-001} calls with \texttt{AICache}, \texttt{AIUsageLog}, in-flight deduplication, and daily budget limits. Stage 2 powers semantic search (with keyword fallback), duplicate detection, and hybrid classification. Stage 3 provides deterministic multi-factor explainable recommendations with a centered ``Why this?'' breakdown modal, cold-start handling, and feedback.
+
+\subsection{Knowledge Graph \& Failure-Aware Knowledge Memory (Stages 4--5)}
+Stage 4 maintains a persistent directed, weighted knowledge graph linking problems, technologies, skills, domains, categories, projects, and handovers. Stage 5 stores versioned \texttt{SolutionAttempt} and \texttt{LessonLearned} records preserving failed, partially successful, and successful attempts with independent evidence quality labels.
+
+\subsection{Project Continuity \& Handover (Stage 6)}
+Teams can initialize continuity, auto-extract versioned \texttt{ProjectHandover} packages, compute deterministic readiness scores (25\% each across documentation, technical handover, experimental knowledge, and remaining work clarity), trigger cached AI summaries, or click \textbf{Abandon Project for Continuity} (\texttt{POST /api/v1/continuity/projects/:projectId/abandon}) to pause a project, capture an immutable snapshot, and open a handover draft. Approved continuation requests idempotently create child projects with cycle-safe lineage tracking and Knowledge Graph edges.
+
+\subsection{Real-Time Collaborative Workspace (Stage 7)}
+Each project receives a unique workspace backed by JWT-authenticated Socket.IO rooms (\texttt{workspace:<id>}). It unifies real-time chat (replies, pins, edits, soft deletes, attachments, mentions, 25/min rate limit), Kanban tasks with auto-calculated milestone progress, a Cloudinary research library with URL deduplication, revision-preserving solution approaches (with human-confirmed Stage 5 failure sync), objective DB-derived analytics, and incremental cached AI summaries.
+
+\subsection{Team Formation, Feasibility \& Validation (Stages 8--9)}
+Stage 8 introduces structured \texttt{ProblemRequirement} records, extended student capability profiles, deterministic complementary candidate matching (\texttt{MATCH\_WEIGHTS} sum = 1.0), weighted skill coverage, proposal comparisons, multi-dimensional feasibility assessments (\texttt{FEASIBILITY\_WEIGHTS} sum = 1.0) with Stage 5 historical risk context, append-only faculty reviews, and risk conversion into Stage 7 tasks. Stage 9 enforces versioned evidence-based validation with hypotheses, raw-trial descriptive statistics, zero-safe baseline comparisons, SHA-256 evidence provenance hashes, 8 mandatory validation gates, independent peer review (blocking author self-approval), and structured validation reports.
+
+\subsection{Scientific Research Evaluation \& IEEE Support (Stage 10)}
+Authorized faculty and administrators access \texttt{/api/v1/research} to manage studies (RQ1--RQ7), import PII-sanitized versioned datasets with quality reports, execute duplicate-safe benchmarks, export SHA-256 reproducibility manifests, run descriptive/paired statistical analyses, inspect live Stage 1 AI cost telemetry, and generate IEEEtran LaTeX manuscript drafts strictly from stored data.
+
+\begin{table}[H]
+\centering
+\caption{Project Lifecycle Stages and Status Values}
+\label{tab:lifecycle}
+\footnotesize
+\begin{tabularx}{\textwidth}{@{} >{\bfseries\color{navy}\raggedright\arraybackslash}p{2.7cm} >{\raggedright\arraybackslash}p{5.5cm} >{\raggedright\arraybackslash}X @{}}
+\toprule
+\textbf{Lifecycle Stage} & \textbf{Status Identifiers} & \textbf{Triggering Action} \\
+\midrule
+Initiation & \texttt{planning} & Student creates project for an adopted problem \\
+Proposal & \texttt{proposal\_submitted}, \texttt{proposal\_approved} & Team submits proposal; faculty approves \\
+Development & \texttt{in\_progress} & Team begins active implementation \\
+Prototype & \texttt{prototype\_submitted}, \texttt{prototype\_approved} & Team submits versioned prototype; faculty approves \\
+Testing & \texttt{testing}, \texttt{testing\_approved} & Team logs test report \& evidence; faculty approves \\
+Closure & \texttt{final\_report\_submitted}, \texttt{completed} & Team uploads final report; faculty grades \\
+Exceptions / Continuity & \texttt{on\_hold}, \texttt{cancelled} & Hold, rejection, or abandon-for-continuity handover \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\begin{table}[H]
+\centering
+\caption{Final Report Evaluation Criteria and Letter Grade Mapping}
+\label{tab:rubric}
+\begin{tabularx}{\textwidth}{@{} >{\bfseries\color{navy}}X c c @{}}
+\toprule
+\textbf{Rubric Criterion (1--5)} & \textbf{Mean Score Range} & \textbf{Assigned Letter Grade} \\
+\midrule
+Completeness & $\ge 4.50$ & A+ \\
+Technical Depth & $4.00 - 4.49$ & A \\
+Community Impact & $3.50 - 3.99$ & B+ \\
+Documentation Quality & $3.00 - 3.49$ & B \\
+Presentation & $2.00 - 2.99$ (else $< 2.00$) & C (else F) \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\begin{table}[H]
+\centering
+\caption{Backend REST API Route Modules (\texttt{/api/v1/*})}
+\label{tab:routes}
+\footnotesize
+\begin{tabularx}{\textwidth}{@{} >{\ttfamily\raggedright\arraybackslash}p{4.3cm} >{\ttfamily\raggedright\arraybackslash}p{4.4cm} >{\raggedright\arraybackslash}X @{}}
+\toprule
+\textbf{\normalfont\textbf{Base Path}} & \textbf{\normalfont\textbf{Route Module}} & \textbf{Primary Responsibilities} \\
+\midrule
+/users, /profile & user.routes.js, profile.routes.js & Auth, cookies, refresh, base profiles \\
+/problems, /reporters & problem.routes.js, reporter.routes.js & Submission, semantic search, duplicates, tracking \\
+/students, /teams & student.routes.js, team.routes.js & Browse, adopt, consent-based invites, projects \\
+/faculty, /admin & faculty.routes.js, admin.routes.js & Mentorship, moderation, analytics, AI usage \\
+/proposals, /notifications & proposal.routes.js, notification.routes.js & Proposal review, in-app \& email alerts \\
+/prototypes, /test-reports, /final-reports & prototype*.routes.js, test-*.routes.js, final-report-*.routes.js & Deliverables, reviews, 5-criteria grading \\
+/recommendations & recommendation.routes.js & Stage 3 explainable multi-factor recommendations \\
+/knowledge-graph & knowledge-graph.routes.js & Stage 4 typed graph \& traversal \\
+/knowledge-memory & knowledge-memory.routes.js & Stage 5 attempts \& lessons learned \\
+/continuity & continuity.routes.js & Stage 6 handovers, abandon, lineage, snapshots \\
+/workspaces & workspace.routes.js & Stage 7 Socket.IO hub, Kanban, resources \\
+/team-feasibility & team-feasibility.routes.js & Stage 8 matching, coverage, feasibility, risks \\
+/validation & validation.routes.js & Stage 9 hypotheses, trials, gates, peer review \\
+/research & research.routes.js & Stage 10 studies, datasets, benchmarks, LaTeX \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\section{Algorithms and Workflows}
+Figure \ref{fig:lifecycle-flow} summarizes the end-to-end 12-state lifecycle workflow, including the faculty revision and rejection feedback loop.
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.92\textwidth,height=6.2cm,keepaspectratio]{lifecycle_flowchart.png}
+  \caption{Flowchart of the End-to-End 12-State Project Lifecycle}
+  \label{fig:lifecycle-flow}
+\end{figure}
+
+\needspace{7\baselineskip}
+\noindent\textbf{\color{navy}Algorithm 1: Atomic / Multi-Team Problem Adoption}
+\begin{lstlisting}
+INPUT : problemId, authenticated student req.user._id
+OUTPUT: Updated Problem document or 409 Conflict
+Verify problem exists, isDeleted = false, verificationStatus = 'verified'.
+Add { user: req.user._id, adoptedAt: now() } to problem.adoptions if not already present.
+Update legacy isAdopted/adoptedBy fields and resolutionStatus safely.
+\end{lstlisting}
+
+\needspace{9\baselineskip}
+\noindent\textbf{\color{navy}Algorithm 2: Complementary Candidate Match Scoring (Stage 8)}
+\begin{lstlisting}
+INPUT : candidate capabilities, problem requirements, existingTeamCoverage
+OUTPUT: Deterministic matchScore in [0..100] with factor breakdown
+matchScore <- round(
+  0.30 * requiredSkillRelevance +
+  0.20 * complementaryContribution +   // prioritizes missing critical skills
+  0.15 * researchInterestAlignment +
+  0.15 * previousProjectExperience +
+  0.10 * availabilityCompatibility +
+  0.10 * domainKnowledge
+) * 100
+// No sensitive personal attributes used; Gemini is never called per candidate.
+\end{lstlisting}
+
+\needspace{7\baselineskip}
+\noindent\textbf{\color{navy}Algorithm 3: Mandatory Validation Gates \& Final Score (Stage 9)}
+\begin{lstlisting}
+INPUT : SolutionValidation, ResearchHypothesis[], ValidationExperiment[]
+OUTPUT: dimensionScores, overallScore (or null if incomplete), gates[8]
+Compute trial stats (mean, median, min, max, stdDev, IQR outliers) deterministically.
+Compute baseline comparison (returns null improvement% if baseline == 0).
+Evaluate 8 mandatory gates independently of numerical score.
+Block status='validated' unless caller is faculty/admin AND all mandatory gates pass.
+\end{lstlisting}
+
+\section{Screenshots of the System}
+Figures \ref{fig:login-screen} through \ref{fig:admin-screen} designate the primary user interface screens across authentication and the Student, Faculty, and Admin portals.
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.92\textwidth,height=4.8cm,keepaspectratio]{login_register_screen.png}
+  \caption{Login and Role-Selectable Registration Screen}
+  \label{fig:login-screen}
+\end{figure}
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.92\textwidth,height=4.8cm,keepaspectratio]{student_dashboard.png}
+  \caption{Student Innovation Workspace Dashboard}
+  \label{fig:student-screen}
+\end{figure}
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.92\textwidth,height=4.8cm,keepaspectratio]{faculty_mentorship_center.png}
+  \caption{Faculty Mentorship \& Review Center Screen}
+  \label{fig:faculty-screen}
+\end{figure}
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.92\textwidth,height=4.8cm,keepaspectratio]{admin_analytics_inspector.png}
+  \caption{Admin Platform Analytics \& Project Lifecycle Inspector}
+  \label{fig:admin-screen}
+\end{figure}
+
+\section{Security and Privacy Considerations}
+\begin{itemize}[leftmargin=1.5em, itemsep=4pt]
+  \item \textbf{Password Hashing \& HTTP-Only JWTs:} Bcrypt (6.0.0) hashing with HTTP-only access/refresh cookies; refresh tokens are stored hashed in MongoDB.
+  \item \textbf{Strict RBAC \& Socket Isolation:} Every REST route uses \texttt{verifyJwt} + \texttt{authorizeRoles(...)}. Socket.IO rooms verify JWT and workspace membership on every join.
+  \item \textbf{Reviewer Independence:} Authors are blocked (HTTP 403) from reviewing or approving their own solution validation submissions.
+  \item \textbf{PII Sanitization on Research Exports:} Stage 10 strips \texttt{email}, \texttt{phone}, \texttt{password}, and tokens on dataset import and export.
+  \item \textbf{Evidence Integrity:} SHA-256 content hashes track evidence provenance without claiming scientific truth.
+\end{itemize}
+
+% ==============================================================================
+% CHAPTER 6
+% ==============================================================================
+\chapter{Testing}
+
+\section{Test Plan}
+Backend verification employs automated integration testing using Vitest (5.0.3), Supertest (7.3.1), and \texttt{mongodb-memory-server} (11.3.0) across 18 test files (61 test cases). Frontend quality is verified via ESLint 10 (\texttt{npm run lint}) and Vite production bundling (\texttt{npm run build}). Table \ref{tab:test-env} summarizes the test environments.
+
+\begin{table}[H]
+\centering
+\caption{Test Environments}
+\label{tab:test-env}
+\begin{tabularx}{\textwidth}{@{} >{\bfseries\color{navy}}p{4.0cm} p{4.6cm} X @{}}
+\toprule
+\textbf{Environment} & \textbf{Tools / Stack} & \textbf{Purpose} \\
+\midrule
+Automated Backend Integration & Vitest + Supertest + \texttt{mongodb-memory-server} & 18 test files covering auth, RBAC, and Stages 1--10 \\
+Static Analysis & ESLint 10 (\texttt{npm run lint}) & Verifies 0 errors and 0 warnings across frontend code \\
+Frontend Production Bundle & Vite 8.4.0 (\texttt{npm run build}) & Confirms module graph across all 56 React pages \\
+Manual Browser Verification & Chrome / Edge + Local MongoDB & End-to-end UI, WebSocket rooms, and responsive layout \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\section{Test Cases}
+Table \ref{tab:test-cases} defines representative functional, RBAC, AI-caching, and lifecycle test cases across the platform.
+
+\begin{longtable}{@{} >{\bfseries\color{navy}\raggedright\arraybackslash}p{1.2cm} >{\raggedright\arraybackslash}p{2.9cm} >{\raggedright\arraybackslash}p{4.1cm} >{\raggedright\arraybackslash}p{4.1cm} >{\raggedright\arraybackslash}p{1.5cm} @{}}
+\caption{Representative Functional, RBAC, and Stage 1--10 Test Cases} \label{tab:test-cases} \\
+\toprule
+\textbf{ID} & \textbf{Test Scenario} & \textbf{Input / Action} & \textbf{Expected Output} & \textbf{Status} \\
+\midrule
+\endfirsthead
+\toprule
+\textbf{ID} & \textbf{Test Scenario} & \textbf{Input / Action} & \textbf{Expected Output} & \textbf{Status} \\
+\midrule
+\endhead
+\bottomrule
+\endfoot
+TC-01 & User login (optimized 2-query) & \texttt{POST /api/v1/users/login} & 200 OK; HTTP-only cookies; secrets stripped & Passed \\
+TC-02 & Centralized AI cost & Stage 1 \texttt{gemini.service.js} & Tracks usageMetadata, dedupes in-flight calls & Passed \\
+TC-03 & Semantic search \& duplicates & Stage 2 embedding + search & Ranking works; keyword fallback on missing key & Passed \\
+TC-04 & Explainable recommendations & Stage 3 hybrid engine & Normalized scores, cold-start, eval metrics & Passed \\
+TC-05 & Knowledge graph traversal & Stage 4 \texttt{/knowledge-graph} & Cross-domain edges; unverified problems blocked & Passed \\
+TC-06 & Failure-aware memory & Stage 5 \texttt{/knowledge-memory} & Independent evidence quality \& faculty review & Passed \\
+TC-07 & Consent-based invitations & \texttt{POST /teams/:id/members} & Creates invitation (not direct add); 409 dup & Passed \\
+TC-08 & Handover \& lineage & Stage 6 \texttt{/continuity} & Idempotent child project, snapshots, KG sync & Passed \\
+TC-09 & Real-time workspace RBAC & Stage 7 \texttt{/workspaces} & Outsider 403; Kanban updates milestone \% & Passed \\
+TC-10 & Stage 5 failure sync & Stage 7 solution failure record & Human-confirmed failure creates \texttt{SolutionAttempt} & Passed \\
+TC-11 & Complementary matching & Stage 8 \texttt{/team-feasibility} & Gap-filling candidate ranks above redundant & Passed \\
+TC-12 & Risk to workspace task & Stage 8 \texttt{convert-to-task} & Creates linked Stage 7 \texttt{WorkspaceTask} & Passed \\
+TC-13 & Validation mandatory gates & Stage 9 \texttt{status='validated'} & Blocked (400) before independent faculty review & Passed \\
+TC-14 & Author self-review block & Stage 9 \texttt{POST /reviews} & Author receives 403 Forbidden & Passed \\
+TC-15 & Research RBAC \& PII strip & Stage 10 \texttt{/research} & Student 403; email/phone removed on export & Passed \\
+TC-16 & IEEE LaTeX export & Stage 10 \texttt{POST /reports} & Valid \texttt{IEEEtran} draft flagging missing refs & Passed \\
+\end{longtable}
+
+\section{Results and Analysis}
+During the full backend test run (\texttt{npx vitest run --no-isolate}), all 10 Stage suites plus \texttt{team-invitations.test.js} and \texttt{admin-platform.test.js} passed 100\% (12/18 files, 43/61 tests passed). The remaining 6 legacy test files experienced shared-module mock collisions (Cloudinary/mailer) under Vitest 5's \texttt{--no-isolate} flag on Node 24, and two older recommendation tests expected pre-Stage-3 per-request Gemini calls. On the frontend, \texttt{npm run lint} passed with \textbf{0 errors and 0 warnings} after removing one unused import, and \texttt{npm run build} succeeded cleanly across 2,424 transformed modules.
+
+\begin{table}[H]
+\centering
+\caption{Automated Integration Test Suite Summary}
+\label{tab:test-coverage}
+\footnotesize
+\begin{tabularx}{\textwidth}{@{} >{\bfseries\color{navy}\raggedright\arraybackslash}p{4.2cm} >{\raggedright\arraybackslash}p{2.9cm} >{\raggedright\arraybackslash}X @{}}
+\toprule
+\textbf{Suite Group} & \textbf{Result} & \textbf{Key Verified Behaviors} \\
+\midrule
+Stages 1--10 Feature Suites & 10/10 files passed & AI cache, embeddings, KG, memory, continuity, workspace, team builder, validation, research \\
+Team Invitations & 1/1 passed & Consent-based invites, cancel, accept, mutual auto-accept \\
+Admin Platform & 3/3 passed & RBAC, user verification, project oversight, immutable audit logs \\
+Legacy Suites (6 files) & Mock bleed in \texttt{--no-isolate} & Requires isolated runner upgrade / updated Stage 3 expectations \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\section{Performance Evaluation}
+Performance optimizations were implemented across both backend and frontend: login database round-trips were halved (from 4 to 2), compound MongoDB indexes were added to \texttt{Problem} (\texttt{verificationStatus}, \texttt{isDeleted}, \texttt{isRejected}, \texttt{createdAt}/\texttt{approxNoPeopleAffected}), \texttt{Project}, and \texttt{Team}, and \texttt{browseProblems} now sets \texttt{Cache-Control: private, max-age=15}. On the frontend, inviting students, updating team requests, and mutating collaborative workspace items perform surgical local state updates instead of triggering full-list reloads. Live \texttt{autocannon} latency measurements remain TBD pending production deployment benchmarking (Table \ref{tab:perf}).
+
+\begin{table}[H]
+\centering
+\caption{Performance Evaluation Design Goals for Selected Endpoints}
+\label{tab:perf}
+\footnotesize
+\begin{tabularx}{\textwidth}{@{} >{\ttfamily\raggedright\arraybackslash}X c c c c @{}}
+\toprule
+\textbf{\normalfont\textbf{Endpoint}} & \textbf{Concurrency} & \textbf{Target p95 (ms)} & \textbf{Measured p95 (ms)} & \textbf{Req/s} \\
+\midrule
+GET /api/v1/healthcheck & 50 & $< 100$ & TBD & TBD \\
+POST /api/v1/users/login & 10 & $< 500$ & TBD & TBD \\
+GET /api/v1/students/problems & 50 & $< 500$ & TBD & TBD \\
+GET /api/v1/workspaces/:id/messages & 50 & $< 300$ & TBD & TBD \\
+GET /api/v1/notifications & 50 & $< 300$ & TBD & TBD \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+% ==============================================================================
+% CHAPTER 7
+% ==============================================================================
+\chapter{Results and Discussion}
+
+\section{Output Screens}
+Figures \ref{fig:out-review} to \ref{fig:out-grading} represent key operational outputs across faculty evaluation, multi-team mentorship management, and grading.
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.92\textwidth,height=4.8cm,keepaspectratio]{proposal_prototype_review.png}
+  \caption{Proposal \& Prototype Review Workflow Output}
+  \label{fig:out-review}
+\end{figure}
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.92\textwidth,height=4.8cm,keepaspectratio]{faculty_capacity_workload.png}
+  \caption{Multi-Team Faculty Capacity \& Workload View}
+  \label{fig:out-capacity}
+\end{figure}
+
+\begin{figure}[H]
+  \centering
+  \includegraphics[width=0.92\textwidth,height=4.8cm,keepaspectratio]{final_report_grading.png}
+  \caption{Final Report Rubric Evaluation \& Grade Derivation Output}
+  \label{fig:out-grading}
+\end{figure}
+
+\section{Comparative Analysis}
+Table \ref{tab:comp-analysis} compares SolveSphere against traditional informal academic workflows and civic-only portals.
+
+\begin{table}[H]
+\centering
+\caption{Comparative Analysis of Informal, Civic-Only, and SolveSphere Workflows}
+\label{tab:comp-analysis}
+\footnotesize
+\begin{tabularx}{\textwidth}{@{} >{\bfseries\color{navy}\raggedright\arraybackslash}p{2.7cm} >{\raggedright\arraybackslash}p{3.1cm} >{\raggedright\arraybackslash}p{2.9cm} >{\raggedright\arraybackslash}X @{}}
+\toprule
+\textbf{Parameter} & \textbf{Informal / Paper} & \textbf{Civic-Only Portal} & \textbf{SolveSphere} \\
+\midrule
+Discovery & Manual browsing & Map pins / keywords & 768-dim semantic search + explainable multi-factor recs \\
+Team Formation & Ad-hoc friends & Not applicable & Complementary skill coverage + consent-based invites \\
+Knowledge Reuse & Lost each semester & Not applicable & Failure-aware memory + typed knowledge graph \\
+Project Continuity & Abandoned drafts & None & Versioned handovers, abandon flow, lineage, snapshots \\
+Collaboration & Scattered chat apps & None & Real-time Socket.IO workspace, Kanban, research library \\
+Validation & Completion-only & Ticket closed & Hypotheses, raw trials, SHA-256 hashes, 8 mandatory gates \\
+Research Support & Manual tally & None & PII-safe datasets, reproducible benchmarks, LaTeX export \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\section{Interpretation of Results}
+Three architectural decisions proved decisive for correctness and maintainability. First, keeping all numerical algorithms (recommendation scoring, skill coverage, feasibility, trial statistics, baseline comparisons, and validation gates) deterministic and independent of the Gemini LLM guarantees transparency, low cost, and full availability even without an API key. Second, introducing a single centralized AI client with content-hash caching prevents runaway API spend across 10 interconnected stages. Third, decoupling surgical React state updates from full-page reloads noticeably improves perceived responsiveness in team management and real-time collaboration.
+
+% ==============================================================================
+% CHAPTER 8
+% ==============================================================================
+\chapter{Conclusion and Future Work}
+
+\section{Summary of Work}
+SolveSphere was designed and implemented as a comprehensive, 10-stage community problem-solving and innovation exchange platform built on Node.js, Express 5, MongoDB (57 models, 27 route modules), Socket.IO, and React 19 / Vite 8 (56 pages). It connects reporters, students, faculty mentors, and administrators across the full lifecycle from semantic discovery and team formation to real-time collaboration, failure-aware memory, cohort continuity, evidence-based validation, and IEEE research evaluation.
+
+\section{Achievements}
+\begin{itemize}[leftmargin=1.5em, itemsep=4pt]
+  \item \textbf{End-to-End 10-Stage Platform:} All ten architectural stages implemented, integrated, and covered by passing automated Vitest suites.
+  \item \textbf{Centralized, Cost-Controlled AI:} Unified Gemini service with caching, deduplication, daily budgets, and deterministic fallbacks.
+  \item \textbf{Real-Time Collaboration \& Continuity:} Socket.IO project workspaces, Kanban milestones, versioned handovers, and abandon-for-continuity support.
+  \item \textbf{Scientific Rigor:} Evidence-based validation with mandatory gates, independent peer review, PII-sanitized research exports, and IEEEtran LaTeX generation.
+\end{itemize}
+
+\section{Limitations}
+\begin{itemize}[leftmargin=1.5em, itemsep=4pt]
+  \item \textbf{Empirical Evaluation Pending:} Research questions RQ1--RQ7 are implemented as executable benchmarks awaiting real human-annotated datasets and live campus pilot studies.
+  \item \textbf{Legacy Test Isolation:} Six older test files require runner isolation fixes or updates to reflect Stage 3's deterministic local recommendation engine.
+  \item \textbf{UI Enhancements:} Direct sidebar links to continuity/team-builder/research pages, downloadable PDF exports of validation/research reports, and route-level code-splitting for the 902 kB frontend bundle remain future improvements.
+\end{itemize}
+
+\section{Future Enhancements}
+\begin{itemize}[leftmargin=1.5em, itemsep=4pt]
+  \item \textbf{Campus Pilot \& IEEE Benchmarking:} Collect consented real-world datasets with independent human relevance labels and run controlled comparisons for RQ1--RQ7.
+  \item \textbf{Frontend Code-Splitting \& PDF Reports:} Adopt \texttt{React.lazy()} route splitting and client/server PDF generation for validation and research reports.
+  \item \textbf{Interactive Geospatial Map:} Expose stored MongoDB \texttt{2dsphere} coordinates through an interactive map clustering view.
+\end{itemize}
+
+% ==============================================================================
+% REFERENCES
+% ==============================================================================
+\begin{thebibliography}{99}
+\phantomsection
+\addcontentsline{toc}{chapter}{References}
+
+\bibitem{fixmystreet} mySociety, ``FixMyStreet.'' [Online]. Available: \url{https://www.mysociety.org/community/fixmystreet/}
+
+\bibitem{uba} Press Information Bureau, Government of India, ``Unnat Bharat Abhiyan is transforming the living conditions in villages,'' Mar. 2020. [Online]. Available: \url{https://pib.gov.in/PressReleasePage.aspx?PRID=1606561}
+
+\bibitem{sih} Press Information Bureau, Government of India, ``Smart India Hackathon 2024,'' Dec. 2024. [Online]. Available: \url{https://pib.gov.in/PressReleasePage.aspx?PRID=2083360}
+
+\bibitem{express} OpenJS Foundation, ``Express 5.x Documentation.'' [Online]. Available: \url{https://expressjs.com/}
+
+\bibitem{mongoose} Automattic, ``Mongoose ODM Documentation.'' [Online]. Available: \url{https://mongoosejs.com/docs/}
+
+\bibitem{react} Meta Platforms, ``React Documentation.'' [Online]. Available: \url{https://react.dev/}
+
+\bibitem{jwt} M. Jones, J. Bradley, and N. Sakimura, ``JSON Web Token (JWT),'' RFC 7519, May 2015.
+
+\bibitem{bcrypt} N. Provos and D. Mazi\`{e}res, ``A future-adaptable password scheme,'' in \textit{Proc. USENIX Annual Technical Conf.}, 1999.
+
+\bibitem{cloudinary} Cloudinary, ``Cloudinary Node.js SDK Documentation.'' [Online]. Available: \url{https://cloudinary.com/documentation/node_integration}
+
+\bibitem{nodemailer} Nodemailer, ``Nodemailer SMTP Documentation.'' [Online]. Available: \url{https://nodemailer.com/}
+
+\bibitem{repo-backend} A. S. Bhagat, ``SolveSphere Backend Repository (community-project-backend),'' GitHub. [Online]. Available: \url{https://github.com/Aryan-bhagat13h/community-project-backend}
+
+\bibitem{repo-frontend} A. S. Bhagat, ``SolveSphere Frontend Repository (community-project-frontend),'' GitHub. [Online]. Available: \url{https://github.com/Aryan-bhagat13h/community-project-frontend}
+
+\bibitem{socketio} Socket.IO, ``Socket.IO Documentation.'' [Online]. Available: \url{https://socket.io/docs/v4/}
+
+\end{thebibliography}
+
+% ==============================================================================
+% APPENDICES
+% ==============================================================================
+\appendix
+
+\chapter{Source Code Listings}
+The complete source code is hosted across the backend (\texttt{community-project-backend}) and frontend (\texttt{community-project-frontend}) GitHub repositories. Key architectural excerpts are reproduced below.
+
+\section{Role-Based Access Control Middleware (\texttt{src/middlewares/role.middleware.js})}
+\begin{lstlisting}
+import { ApiError } from "../utils/api-error.js";
+
+export const authorizeRoles = (...allowedRoles) => (req, _res, next) => {
+  if (!req.user) {
+    throw new ApiError(401, "Unauthorized request");
+  }
+  if (!allowedRoles.includes(req.user.role)) {
+    throw new ApiError(403, `Access restricted to: ${allowedRoles.join(", ")}`);
+  }
+  next();
+};
+
+export const restrictedToStudent = authorizeRoles("student");
+export const restrictedToFaculty = authorizeRoles("faculty");
+export const restrictedToReporter = authorizeRoles("reporter");
+export const restrictedToAdmin = authorizeRoles("admin");
+\end{lstlisting}
+
+\section{Central Express Error Normalization Middleware (\texttt{src/app.js})}
+\begin{lstlisting}
+app.use((err, _req, res, _next) => {
+  let statusCode = err.statusCode || 500;
+  let message = err.message || "Internal Server Error";
+  let errors = err.errors || [];
+
+  if (err.name === "ValidationError") {
+    statusCode = 400;
+    message = "Validation failed";
+    errors = Object.values(err.errors).map((e) => e.message);
+  } else if (err.name === "CastError") {
+    statusCode = 400;
+    message = `Invalid ${err.path}`;
+  } else if (err.code === 11000) {
+    statusCode = 409;
+    message = `${Object.keys(err.keyValue || {})[0] || "Value"} already exists`;
+  } else if (err.name === "MulterError") {
+    statusCode = 400;
+    message = err.code === "LIMIT_FILE_SIZE" ? "File too large (max 5 MB)" : err.message;
+  }
+
+  res.status(statusCode).json({ success: false, message, errors });
+});
+\end{lstlisting}
+
+\section{Axios Client Configuration (\texttt{src/api/axios.js})}
+\begin{lstlisting}
+import axios from "axios";
+
+const api = axios.create({
+  baseURL: import.meta.env.VITE_API_BASE_URL || "http://localhost:3000/api/v1",
+  withCredentials: true,
+});
+
+export default api;
+\end{lstlisting}
+
+\chapter{Deployment Steps}
+
+\section{Prerequisites}
+\begin{itemize}[leftmargin=1.5em, itemsep=4pt]
+  \item \textbf{Runtime:} Node.js (LTS) with npm and Git.
+  \item \textbf{Database:} Local MongoDB instance or MongoDB Atlas cluster.
+  \item \textbf{External Services:} Cloudinary account, SMTP credentials (Nodemailer), and optional Gemini API key.
+\end{itemize}
+
+\section{Backend Deployment and Environment Variables}
+\begin{lstlisting}
+git clone https://github.com/Aryan-bhagat13h/community-project-backend
+cd community-project-backend
+npm install
+npm start   # or npm run dev during development
+\end{lstlisting}
+
+\begin{table}[H]
+\centering
+\caption{Backend Environment Variables}
+\label{tab:env-vars}
+\footnotesize
+\begin{tabularx}{\textwidth}{@{} >{\ttfamily\raggedright\arraybackslash}p{6.6cm} >{\raggedright\arraybackslash}X @{}}
+\toprule
+\textbf{\normalfont\textbf{Variable}} & \textbf{Purpose} \\
+\midrule
+PORT & HTTP \& Socket.IO server port (default 3000) \\
+MONGODB\_URI & MongoDB connection string \\
+ORIGIN\_CORS & Exact frontend origin for credentialed CORS \\
+NODE\_ENV & \texttt{development} or \texttt{production} \\
+ACCESS\_TOKEN\_SECRET / EXPIRY & JWT secret and lifetime for access tokens \\
+REFRESH\_TOKEN\_SECRET / EXPIRY & JWT secret and lifetime for refresh tokens \\
+CLOUDINARY\_CLOUD\_NAME, API\_KEY, SECRET & Cloudinary media upload credentials \\
+SMTP\_HOST, PORT, EMAIL, PASSWORD & SMTP mail server settings for Nodemailer \\
+GEMINI\_API\_KEY & Optional Gemini key for centralized AI features \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\section{Frontend Deployment}
+\begin{lstlisting}
+git clone https://github.com/Aryan-bhagat13h/community-project-frontend
+cd community-project-frontend
+npm install
+npm run dev     # local development on http://localhost:5173
+npm run build   # production bundle output to dist/
+\end{lstlisting}
+
+\chapter{REST API Endpoint Summary}
+\begin{table}[H]
+\centering
+\caption{Summary of Primary REST API Endpoints}
+\label{tab:api-summary}
+\footnotesize
+\begin{tabularx}{\textwidth}{@{} >{\bfseries\color{navy}\raggedright\arraybackslash}p{2.2cm} >{\ttfamily\raggedright\arraybackslash}p{7.4cm} >{\raggedright\arraybackslash}X @{}}
+\toprule
+\textbf{Area} & \textbf{\normalfont\textbf{Method \& Endpoint}} & \textbf{Operation} \\
+\midrule
+Auth & POST /api/v1/users/register, /login, /logout & Register, 2-query login, session clear \\
+Problems & POST /api/v1/problems & Submit problem with media \\
+Teams & POST /api/v1/teams/:teamId/members & Send consent-based team invitation \\
+Discovery & GET /api/v1/problems/search & Semantic search with keyword fallback \\
+Recs & GET /api/v1/recommendations/problems & Explainable multi-factor recommendations \\
+KG & GET /api/v1/knowledge-graph/problem/:id & Knowledge graph neighborhood traversal \\
+Memory & POST /api/v1/knowledge-memory/attempts & Record solution attempt / failure memory \\
+Continuity & POST /api/v1/continuity/projects/:id/abandon & Abandon project \& auto-extract handover \\
+Workspace & POST /api/v1/workspaces/project/:id & Idempotent workspace + Socket.IO room \\
+Feasibility & POST /api/v1/team-feasibility/projects/:id/assess & Multi-dimensional feasibility score \\
+Validation & POST /api/v1/validation/:id/reviews & Independent faculty peer review \\
+Research & POST /api/v1/research/studies/:id/reports & Generate IEEEtran LaTeX draft \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\end{document}

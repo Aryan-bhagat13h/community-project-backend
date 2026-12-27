@@ -26,6 +26,8 @@ import {
 } from "../utils/notification.service.js";
 import {
   getRecommendationsForStudent,
+  invalidateRecommendationCache,
+  recordProblemInteraction,
   recordRecommendationFeedback,
 } from "../utils/recommendation.service.js";
 import { RECOMMENDATION_FEEDBACK_TYPES } from "../models/recommendation-feedback.models.js";
@@ -70,10 +72,17 @@ const browseProblems = asyncHandler(async (req, res) => {
       if (t.leader) eligibleAdopters.add(String(t.leader));
       for (const m of t.teamMembers || []) eligibleAdopters.add(String(m));
     }
-    filter.isAdopted = true;
-    filter.adoptedBy = { $in: [...eligibleAdopters] };
-  } else if (String(req.query.includeAdopted) !== "true") {
-    filter.isAdopted = { $ne: true };
+    const adopterIds = [...eligibleAdopters];
+    filter.$and = filter.$and || [];
+    filter.$and.push({
+      $or: [
+        { isAdopted: true, adoptedBy: { $in: adopterIds } },
+        { "adoptions.user": { $in: adopterIds } },
+      ],
+    });
+  } else if (String(req.query.excludeAdoptedByMe) === "true") {
+    filter.adoptedBy = { $ne: req.user._id };
+    filter["adoptions.user"] = { $ne: req.user._id };
   }
 
   for (const [field, allowed] of Object.entries(allowedValues)) {
@@ -107,7 +116,7 @@ const browseProblems = asyncHandler(async (req, res) => {
   const [problems, total] = await Promise.all([
     Problem.find(filter)
       .select(
-        "title description category subCategory location locationType severity urgency skills approxNoPeopleAffected affectedGroups problemPhoto isAdopted adoptedBy reportedBy createdAt"
+        "title description category subCategory location locationType severity urgency skills approxNoPeopleAffected affectedGroups problemPhoto isAdopted adoptedBy adoptions resolutionStatus reportedBy createdAt"
       )
       .populate("reportedBy", "username fullname")
       .sort({ [sortBy]: sortOrder, _id: -1 })
@@ -117,13 +126,40 @@ const browseProblems = asyncHandler(async (req, res) => {
     Problem.countDocuments(filter),
   ]);
 
+  const problemIds = problems.map((p) => p._id);
+  const attemptCounts = problemIds.length
+    ? await Project.aggregate([
+        { $match: { problem: { $in: problemIds }, status: { $ne: "cancelled" } } },
+        { $group: { _id: "$problem", count: { $sum: 1 } } },
+      ])
+    : [];
+  const attemptCountMap = new Map(
+    attemptCounts.map((row) => [String(row._id), row.count])
+  );
+
+  const enrichedProblems = problems.map((p) => {
+    const adoptionUsers = (p.adoptions || []).map((a) => String(a.user));
+    const isAdoptedByMe =
+      adoptionUsers.includes(String(req.user._id)) ||
+      (Boolean(p.isAdopted) && String(p.adoptedBy || "") === String(req.user._id));
+    return {
+      ...p,
+      isAdoptedByMe,
+      adoptionCount: Math.max(adoptionUsers.length, p.isAdopted ? 1 : 0),
+      solutionAttemptsCount: attemptCountMap.get(String(p._id)) || 0,
+    };
+  });
+
   const totalPages = Math.ceil(total / limit);
 
-  return res.status(200).json(
-    new ApiResponse(
-      200,
-      {
-        problems,
+  return res
+    .status(200)
+    .set("Cache-Control", "private, max-age=15")
+    .json(
+      new ApiResponse(
+        200,
+        {
+          problems: enrichedProblems,
         pagination: {
           total,
           page,
@@ -240,27 +276,40 @@ const adoptProblem = asyncHandler(async (req, res) => {
     throw new ApiError(400, "Invalid problem id");
   }
 
-  const problem = await Problem.findOneAndUpdate(
-    {
-      _id: problemId,
-      isDeleted: false,
-      isRejected: { $ne: true },
-      verificationStatus: "verified",
-      isAdopted: { $ne: true },
-    },
-    {
-      $set: {
-        isAdopted: true,
-        adoptedBy: req.user._id,
-        adoptedAt: new Date(),
-      },
-    },
-    { new: true }
-  ).select("title isAdopted adoptedBy adoptedAt");
+  const existing = await Problem.findOne({
+    _id: problemId,
+    isDeleted: false,
+    isRejected: { $ne: true },
+    verificationStatus: "verified",
+  }).select("title isAdopted adoptedBy adoptedAt adoptions");
 
-  if (!problem) {
+  if (!existing) {
     throw new ApiError(404, "Problem not found or no longer available for adoption");
   }
+
+  const alreadyAdoptedByUser =
+    (existing.adoptions || []).some((a) => String(a.user) === String(req.user._id)) ||
+    (existing.isAdopted && String(existing.adoptedBy || "") === String(req.user._id));
+
+  if (alreadyAdoptedByUser) {
+    throw new ApiError(409, "You have already adopted this problem");
+  }
+
+  const now = new Date();
+  const update = {
+    $push: { adoptions: { user: req.user._id, adoptedAt: now } },
+    $set: {
+      isAdopted: true,
+      ...(!existing.adoptedBy ? { adoptedBy: req.user._id, adoptedAt: now } : {}),
+    },
+  };
+
+  const problem = await Problem.findByIdAndUpdate(problemId, update, {
+    new: true,
+  }).select("title isAdopted adoptedBy adoptedAt adoptions");
+
+  await recordProblemInteraction(req.user._id, problemId, "adopt");
+  invalidateRecommendationCache(req.user._id);
 
   return res
     .status(200)
@@ -277,31 +326,60 @@ const abandonProblem = asyncHandler(async (req, res) => {
     throw new ApiError(400, "Invalid problem id");
   }
 
+  const userTeamIds = await Team.distinct("_id", {
+    $or: [{ leader: req.user._id }, { teamMembers: req.user._id }],
+  });
+
   const hasActiveProject = await Project.exists({
     problem: problemId,
     status: { $ne: "cancelled" },
+    $or: [
+      { createdBy: req.user._id },
+      ...(userTeamIds.length > 0 ? [{ team: { $in: userTeamIds } }] : []),
+    ],
   });
   if (hasActiveProject) {
     throw new ApiError(409, "Cannot abandon a problem that already has an active project");
   }
 
-  const problem = await Problem.findOneAndUpdate(
-    {
-      _id: problemId,
-      isDeleted: false,
-      isAdopted: true,
-      adoptedBy: req.user._id,
-    },
-    {
-      $set: { isAdopted: false },
-      $unset: { adoptedBy: "", adoptedAt: "" },
-    },
-    { new: true }
-  ).select("title isAdopted");
+  const existing = await Problem.findOne({
+    _id: problemId,
+    isDeleted: false,
+    $or: [
+      { isAdopted: true, adoptedBy: req.user._id },
+      { "adoptions.user": req.user._id },
+    ],
+  }).select("title isAdopted adoptedBy adoptedAt adoptions");
 
-  if (!problem) {
+  if (!existing) {
     throw new ApiError(404, "Adopted problem not found");
   }
+
+  const remainingAdoptions = (existing.adoptions || []).filter(
+    (a) => String(a.user) !== String(req.user._id)
+  );
+  const nextPrimary = remainingAdoptions[0] || null;
+  const stillAdopted = remainingAdoptions.length > 0;
+
+  const update = stillAdopted
+    ? {
+        $set: {
+          adoptions: remainingAdoptions,
+          isAdopted: true,
+          adoptedBy: nextPrimary.user,
+          adoptedAt: nextPrimary.adoptedAt || new Date(),
+        },
+      }
+    : {
+        $set: { adoptions: [], isAdopted: false },
+        $unset: { adoptedBy: "", adoptedAt: "" },
+      };
+
+  const problem = await Problem.findByIdAndUpdate(problemId, update, {
+    new: true,
+  }).select("title isAdopted adoptions");
+
+  invalidateRecommendationCache(req.user._id);
 
   return res
     .status(200)
@@ -355,14 +433,16 @@ const createProject = asyncHandler(async (req, res) => {
     isDeleted: false,
     isRejected: { $ne: true },
     verificationStatus: "verified",
-  }).select("isAdopted adoptedBy");
+  }).select("isAdopted adoptedBy adoptions resolutionStatus");
   if (!problem) {
     throw new ApiError(404, "Problem not found");
   }
 
   // The problem must have been adopted by someone on this team
+  const teamMemberSet = new Set(team.teamMembers.map((id) => String(id)));
   const adoptedByTeamMember =
-    problem.isAdopted && team.teamMembers.some((id) => id.equals(problem.adoptedBy));
+    (problem.adoptions || []).some((a) => teamMemberSet.has(String(a.user))) ||
+    (problem.isAdopted && problem.adoptedBy && teamMemberSet.has(String(problem.adoptedBy)));
   if (!adoptedByTeamMember) {
     throw new ApiError(409, "This problem must be adopted by a member of your team first");
   }
@@ -386,6 +466,13 @@ const createProject = asyncHandler(async (req, res) => {
     }
     throw err;
   }
+
+  if (problem.resolutionStatus === "open") {
+    await Problem.findByIdAndUpdate(problem._id, {
+      $set: { resolutionStatus: "in_progress" },
+    }).catch(() => {});
+  }
+  invalidateRecommendationCache(req.user._id);
 
   return res
     .status(201)
