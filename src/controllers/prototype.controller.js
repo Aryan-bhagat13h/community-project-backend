@@ -10,7 +10,7 @@ import { Profile } from "../models/profile.models.js";
 import { FacultyProfile } from "../models/faculty-profile.models.js";
 import { uploadOnCloudinary, deleteFromCloudinary } from "../utils/cloudinary.js";
 import { updateProjectLifecycle } from "../utils/project-lifecycle.js";
-import { notifyUsers } from "../utils/notification.service.js";
+import { getTeamMentorUserId, notifyUsers } from "../utils/notification.service.js";
 
 
 const EDITABLE = ["draft", "changes_requested"];
@@ -79,37 +79,14 @@ const getAccess = async (user, teamId) => {
   if (team && isTeamMember(team, user._id)) return "member";
 
   if (user.role === "faculty") {
-    const profile = await Profile.findOne({
-      user: user._id,
-      roleProfileModel: "FacultyProfile",
-    }).select("roleProfile");
-
-    if (profile?.roleProfile) {
-      const isMentor = await FacultyProfile.exists({
-        _id: profile.roleProfile,
-        requestedBy: teamId,
-        isRequested: true,
-        isRequestAccepted: true,
-      });
-      if (isMentor) return "mentor";
-    }
+    const mentorUserId = await getTeamMentorUserId(teamId);
+    if (mentorUserId && String(mentorUserId) === String(user._id)) return "mentor";
   }
   return null;
 };
 
 const findMentorUserId = async (teamId) => {
-  const faculty = await FacultyProfile.findOne({
-    requestedBy: teamId,
-    isRequested: true,
-    isRequestAccepted: true,
-  }).select("_id");
-  if (!faculty) return null;
-
-  const profile = await Profile.findOne({
-    roleProfile: faculty._id,
-    roleProfileModel: "FacultyProfile",
-  }).select("user");
-  return profile?.user || null;
+  return getTeamMentorUserId(teamId);
 };
 
 

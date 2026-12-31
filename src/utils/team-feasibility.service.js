@@ -411,7 +411,7 @@ export async function computeFeasibilityAssessment({
   const recommendedImprovements = [...(skillCoverage.recommendations || [])];
 
   // 1. Technical feasibility (30%)
-  const techScore = skillCoverage.available ? skillCoverage.weightedCoveragePercent : 55;
+  const techScore = skillCoverage.available ? skillCoverage.weightedCoveragePercent : null;
   if (skillCoverage.criticalMissing?.length > 0) {
     criticalBlockers.push(
       `Missing critical skill(s): ${skillCoverage.criticalMissing.join(", ")}`
@@ -422,27 +422,38 @@ export async function computeFeasibilityAssessment({
   }
 
   // 2. Resource feasibility (20%)
-  let resourceScore = 70;
-  if ((requirements?.requiredEquipment?.length || 0) > 0 && !resourceAvailabilityConfirmed) {
+  let resourceScore = null;
+  const hasResourceReqs =
+    (requirements?.requiredEquipment?.length || 0) > 0 ||
+    (requirements?.requiredDatasets?.length || 0) > 0;
+  if (resourceAvailabilityConfirmed) {
+    resourceScore = 100;
+  } else if (hasResourceReqs) {
     resourceScore = 50;
-    assumptions.push("Required equipment availability has not been confirmed.");
-    recommendedImprovements.push("Confirm access to required equipment or identify alternatives.");
-  }
-  if ((requirements?.requiredDatasets?.length || 0) > 0 && !resourceAvailabilityConfirmed) {
-    resourceScore = Math.min(resourceScore, 50);
-    criticalBlockers.push("Required dataset availability is not yet confirmed.");
+    if ((requirements?.requiredEquipment?.length || 0) > 0) {
+      assumptions.push("Required equipment availability has not been confirmed.");
+      recommendedImprovements.push("Confirm access to required equipment or identify alternatives.");
+    }
+    if ((requirements?.requiredDatasets?.length || 0) > 0) {
+      criticalBlockers.push("Required dataset availability is not yet confirmed.");
+    }
+  } else {
+    missingInformation.push("Resource/equipment availability confirmation");
   }
 
   // 3. Time feasibility (20%)
   const availCount = memberCapabilities.filter((m) => m.availabilityStatus !== "unavailable").length;
   const timeScore =
     memberCapabilities.length === 0
-      ? 50
+      ? null
       : Math.round((availCount / memberCapabilities.length) * 100);
   if (memberCapabilities.length === 0) missingInformation.push("Team member availability data");
 
   // 4. Research feasibility (15%)
-  const researchScore = historicalAttempts.length > 0 ? 75 : 65;
+  const researchScore = historicalAttempts.length > 0 ? 75 : null;
+  if (researchScore === null) {
+    missingInformation.push("Prior research / experimental attempt records (Stage 5)");
+  }
 
   // 5. Operational feasibility (10%)
   const operationalScore = mentorAssigned ? 85 : 55;
@@ -451,9 +462,15 @@ export async function computeFeasibilityAssessment({
   }
 
   // 6. Financial feasibility (5%)
-  let financialScore = 60;
+  let financialScore = null;
   if (
     financialInputs &&
+    financialInputs.estimatedCost !== "" &&
+    financialInputs.estimatedCost !== undefined &&
+    financialInputs.estimatedCost !== null &&
+    financialInputs.availableBudget !== "" &&
+    financialInputs.availableBudget !== undefined &&
+    financialInputs.availableBudget !== null &&
     Number.isFinite(Number(financialInputs.estimatedCost)) &&
     Number.isFinite(Number(financialInputs.availableBudget))
   ) {
@@ -465,7 +482,6 @@ export async function computeFeasibilityAssessment({
     }
   } else {
     missingInformation.push("User-provided cost and budget estimates");
-    assumptions.push("Financial score uses neutral baseline until estimates are entered.");
   }
 
   const dimensionScores = {
@@ -477,14 +493,24 @@ export async function computeFeasibilityAssessment({
     financial: financialScore,
   };
 
-  const overallScore = Math.round(
-    dimensionScores.technical * FEASIBILITY_WEIGHTS.technical +
-      dimensionScores.resource * FEASIBILITY_WEIGHTS.resource +
-      dimensionScores.time * FEASIBILITY_WEIGHTS.time +
-      dimensionScores.research * FEASIBILITY_WEIGHTS.research +
-      dimensionScores.operational * FEASIBILITY_WEIGHTS.operational +
-      dimensionScores.financial * FEASIBILITY_WEIGHTS.financial
-  );
+  // Compute overallScore ONLY when core required inputs are present (no fabricated baseline scores)
+  const hasAnyMissing = Object.values(dimensionScores).some((v) => v === null);
+  const overallScore = hasAnyMissing
+    ? null
+    : Math.max(
+        0,
+        Math.min(
+          100,
+          Math.round(
+            dimensionScores.technical * FEASIBILITY_WEIGHTS.technical +
+              dimensionScores.resource * FEASIBILITY_WEIGHTS.resource +
+              dimensionScores.time * FEASIBILITY_WEIGHTS.time +
+              dimensionScores.research * FEASIBILITY_WEIGHTS.research +
+              dimensionScores.operational * FEASIBILITY_WEIGHTS.operational +
+              dimensionScores.financial * FEASIBILITY_WEIGHTS.financial
+          )
+        )
+      );
 
   const confidenceLevel =
     missingInformation.length === 0
@@ -495,7 +521,7 @@ export async function computeFeasibilityAssessment({
 
   return {
     algorithmVersion: FEASIBILITY_ALGORITHM_VERSION,
-    overallScore: Math.max(0, Math.min(100, overallScore)),
+    overallScore,
     interpretation: interpretFeasibilityScore(overallScore),
     dimensionScores,
     weightsUsed: FEASIBILITY_WEIGHTS,
